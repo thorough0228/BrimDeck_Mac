@@ -19,9 +19,12 @@
 
 [**下载与安装**](#安装) · [功能](#功能) · [快速开始](#快速开始) · [隐私](#隐私) · [常见问题](#常见问题) · [参与开发](#开发与验收) · [致谢](#致谢)
 
-<img src="docs/images/usage.png" width="680" alt="MacDeck 用量页并排展示 Codex 和 Claude Code 的剩余额度、重置时间和 Token 统计">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/usage.png">
+  <img src="docs/images/hero.webp" width="100%" alt="指针悬停在屏幕顶部，MacDeck 从胶囊展开，依次展示 AI 用量、会话、系统监控、设备电量、设置、音乐、中转、日历、天气和通知，随后收起">
+</picture>
 
-<sub>MacDeck V1.0.0 · 所有截图均使用内置演示数据</sub>
+<sub>MacDeck V1.0.0 · 动画与截图均使用内置演示数据 · <a href="docs/images/usage.png">查看静态图</a></sub>
 
 </div>
 

@@ -19,9 +19,12 @@ Hover at the top of the screen to peek. Move away to close, or press <kbd>⌃</k
 
 [**Download and install**](#install) · [Features](#features) · [Quick start](#quick-start) · [Privacy](#privacy) · [FAQ](#faq) · [Contribute](#build-and-test) · [Credits](#credits)
 
-<img src="docs/images/usage.png" width="680" alt="Codex and Claude Code quotas, reset times and token counts side by side">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/usage.png">
+  <img src="docs/images/hero.webp" width="100%" alt="MacDeck expands on hover, cycles through AI usage, sessions, system activity, batteries, settings, music, transfers, calendar, weather and notifications, then collapses">
+</picture>
 
-<sub>MacDeck V1.0.0 · All screenshots use built-in demo data. The app interface is in Simplified Chinese.</sub>
+<sub>MacDeck V1.0.0 · Built-in demo data · Simplified Chinese interface · <a href="docs/images/usage.png">View still image</a></sub>
 
 </div>
 
