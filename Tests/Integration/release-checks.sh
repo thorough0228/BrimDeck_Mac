@@ -3,7 +3,7 @@
 set -euo pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C
 cd "$(dirname "$0")/../.."
-work="$PWD/.build/agent-10-C"
+work="$PWD/.build/agent-12-C"
 mkdir -p "$work/cache"
 fixture="$(mktemp -d "$work/release.XXXXXXXX")"
 trap 'rm -rf -- "$fixture"' EXIT
@@ -61,7 +61,7 @@ mv "$root/.DS_Store" hidden
 ln -s "$exe" "$root/MacOS/link"
 reject_fixture --local '符号链接'
 unlink "$root/MacOS/link"
-plutil -replace CFBundleVersion -string 9 "$info"
+plutil -replace CFBundleVersion -string 11 "$info"
 reject_fixture --local 'CFBundleVersion'
 cp metadata "$info"
 plutil -remove NSCalendarsFullAccessUsageDescription "$info"

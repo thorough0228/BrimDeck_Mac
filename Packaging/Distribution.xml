@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <installer-gui-script minSpecVersion="2">
-    <title>MacDeck 1.0.0</title>
-    <product id="app.macdeck.island.pkg" version="1.0.0"/>
+    <title>MacDeck 1.2.0</title>
+    <product id="app.macdeck.island.pkg" version="1.2.0"/>
     <welcome file="welcome.html" mime-type="text/html"/>
     <conclusion file="conclusion.html" mime-type="text/html"/>
     <options customize="never" require-scripts="false" hostArchitectures="arm64"/>
@@ -17,7 +17,7 @@
     <choice id="macdeck" title="MacDeck" visible="false">
         <pkg-ref id="app.macdeck.island.pkg"/>
     </choice>
-    <pkg-ref id="app.macdeck.island.pkg" version="1.0.0" onConclusion="none">MacDeck.pkg</pkg-ref>
+    <pkg-ref id="app.macdeck.island.pkg" version="1.2.0" onConclusion="none">MacDeck.pkg</pkg-ref>
     <pkg-ref id="app.macdeck.island.pkg">
         <must-close><app id="app.macdeck.island"/></must-close>
     </pkg-ref>

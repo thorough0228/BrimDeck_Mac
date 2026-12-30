@@ -35,6 +35,11 @@ enum SettingsChecks {
         left.settingsSection = .about
         SettingsRoute.sources.open(left)
         if left.settingsSection != .sources || left.page != .settings { failures.append("接入设置未返回数据源") }
+        if Set(DeckPage.navigationOrder) != Set(DeckPage.allCases) || DeckPage.navigationOrder.count != 10 ||
+            Set(DeckPage.navigationOrder.map(\.shortcutDigit)) != Set("0123456789".map(String.init)) ||
+            Set(DeckPage.navigationOrder.map(\.icon)).count != 10 || DeckPage.devices.shortcutDigit != "0" {
+            failures.append("一级导航的图标、键位或页面重复")
+        }
         for page in DeckPage.allCases {
             left.settingsSection = .about
             SettingsRoute.page(page).open(left)
@@ -42,7 +47,7 @@ enum SettingsChecks {
                 failures.append("关于页跳转失败")
             }
         }
-        for section in [SystemSection.devices, .overview] {
+        for section in [SystemSection.details, .overview] {
             SettingsRoute.system(section).open(left)
             if left.page != .system || left.systemSection != section { failures.append("系统跳转失败") }
         }
@@ -50,13 +55,13 @@ enum SettingsChecks {
             SettingsRoute.transfer(section, transfer).open(left)
             if left.page != .transfer || model.transfer.section != section { failures.append("中转跳转失败") }
         }
-        for section in [TodaySection.notifications, .weather, .calendar] {
-            SettingsRoute.today(section).open(left)
-            if left.page != .today || left.todaySection != section { failures.append("今日跳转失败") }
+        for section in [PlannerSection.note, .todos, .events] {
+            SettingsRoute.planner(section).open(left)
+            if left.page != .planner || left.plannerSection != section { failures.append("计划跳转失败") }
         }
         SettingsRoute.page(.music).open(left)
         if left.page != .music || right.page != .settings || right.settingsSection != .features ||
-            right.todaySection != .calendar || left.pinned || right.pinned || model.music.source != nil {
+            right.plannerSection != .events || left.pinned || right.pinned || model.music.source != nil {
             failures.append("功能页跳转串屏、抢焦点或自动连接")
         }
         transfer.start()
@@ -78,7 +83,145 @@ enum SettingsChecks {
         if model.sources != stored || !transfer.clips.isEmpty || transfer.monitoring || !agenda.events.isEmpty {
             failures.append("退出演示后残留模拟内容或修改原有开关")
         }
-        return failures + calendarChecks()
+        return failures + calendarChecks() + usageChecks() + plannerChecks()
+    }
+
+    private static func plannerChecks() -> [String] {
+        let calendar = AgendaDisplay.calendar
+        let first = calendar.startOfDay(for: Date(timeIntervalSince1970: 1_800_000_000))
+        let second = calendar.date(byAdding: .day, value: 1, to: first)!
+        let model = DashboardModel()
+        defer { model.stop() }
+        let planner = model.planner, drafts = model.drafts
+        let left = UUID(), right = UUID()
+        var failures = [String]()
+
+        // An inert model cannot save to disk. An error must preserve the draft
+        // without making it available to the demo editor.
+        drafts.begin(first, owner: left)
+        drafts.stage("未提交的草稿", on: first, owner: left, planner: planner)
+        drafts.finish(first, owner: left, planner: planner)
+        if drafts.failure(first) == nil || drafts.text(first, planner: planner) != "未提交的草稿" {
+            failures.append("保存失败后丢失便签草稿")
+        }
+        model.isDemo = true
+        if drafts.hasChanges(first) || drafts.text(first, planner: planner) == "未提交的草稿" {
+            failures.append("演示暴露真实草稿")
+        }
+        drafts.begin(first, owner: left)
+        drafts.stage("日程\n初稿", on: first, owner: left, planner: planner)
+        drafts.begin(first, owner: right)
+        drafts.stage("", on: first, owner: left, planner: planner)
+        drafts.finish(first, owner: left, planner: planner)
+        if drafts.text(first, planner: planner) != "日程\n初稿" || !drafts.editing(first, owner: right) {
+            failures.append("另一屏旧编辑框清空便签或抢回焦点")
+        }
+        drafts.stage("日程\n新稿", on: first, owner: right, planner: planner)
+        drafts.begin(second, owner: left)
+        drafts.stage("明天的便签", on: second, owner: left, planner: planner)
+        drafts.finish(first, owner: right, planner: planner)
+        if planner.note(on: first) != "日程\n新稿" || !drafts.hasChanges(second) {
+            failures.append("快速切日后便签串写")
+        }
+        drafts.flush(planner)
+        if planner.note(on: second) != "明天的便签" || drafts.hasChanges(second) {
+            failures.append("收起或失焦时未提交便签")
+        }
+        drafts.begin(second, owner: right)
+        drafts.stage("演示中途退出", on: second, owner: right, planner: planner)
+        model.isDemo = false
+        drafts.finish(second, owner: right, planner: planner)
+        if drafts.text(first, planner: planner) != "未提交的草稿" || drafts.hasChanges(second)
+            || !planner.note(on: second).isEmpty || !planner.events.isEmpty || !planner.todos.isEmpty {
+            failures.append("演示切换后便签或计划混入真实数据")
+        }
+
+        let event = PlanEvent(title: "演示", start: first, end: first.addingTimeInterval(1800), reminderMinutes: 5)
+        let item = PlanOccurrence(event: event, start: event.start, end: event.end)
+        let row = PlannerRow.rows([item], []).first
+        if row?.detail(at: first) != "进行中 · 还剩 30 分钟" ||
+            row?.detail(at: first.addingTimeInterval(-60)) != "提前 5 分钟提醒" ||
+            row?.detail(at: second) != "已结束" {
+            failures.append("日程开始、结束或提醒状态错误")
+        }
+        return failures
+    }
+
+    private static func usageChecks() -> [String] {
+        var failures: [String] = []
+        let model = DashboardModel()
+        defer { model.stop() }
+        model.showUsagePreview(.empty)
+        if !model.usageAgents.isEmpty || model.low || !AgentPages([], index: 4).items.isEmpty {
+            failures.append("未配置时出现智能体占位或提醒")
+        }
+        model.showUsagePreview(.codex)
+        if model.usageAgents != [.builtin(.codex)] || model.remaining(.builtin(.codex)) != 78 ||
+            model.windows(.codex).first?.title != "7 天" || TokenWeek(model.quotas[.codex], now: model.now).missing != 0 {
+            failures.append("单个 Codex 额度或七日趋势缺失")
+        }
+        model.showUsagePreview(.claude)
+        if model.usageAgents != [.builtin(.claude)] || model.remaining(.builtin(.claude)) != 64 {
+            failures.append("仅接入 Claude Code 时显示错误")
+        }
+        model.showUsagePreview(.json)
+        guard case .custom(let file)? = model.usageAgents.first else { return ["自定义文件样本缺失"] }
+        if model.usageAgents.count != 1 || model.remaining(.custom(file)) != 82 ||
+            model.customSnapshots[file.id]?.todayTokens != 48_200 ||
+            model.customSnapshots[file.id]?.valid(at: model.now.addingTimeInterval(900)).remainingPercent != nil {
+            failures.append("离线文件样本值或时效错误")
+        }
+        model.showUsagePreview(.empty)
+        let legacy = Data(#"{"codex":true,"sessions":true,"monitor":false,"customAgents":[{},null]}"#.utf8)
+        guard let migrated = try? JSONDecoder().decode(DataSources.self, from: legacy) else { return ["无法恢复旧设置"] }
+        model.sources = migrated
+        if model.usageAgents != [.builtin(.codex)] || !model.quotas.isEmpty ||
+            !model.sources.sessions || model.sources.monitor || model.low {
+            failures.append("旧来源开关或未收到读数时的显示错误")
+        }
+        let original = CustomUsageAgent(name: "North", remainingPercent: 0)
+        if model.saveCustom(original, replacing: nil) != nil || model.remaining(.custom(original)) != 0 ||
+            !model.low || AgentPages(model.usageAgents, index: 50).items.count != 2 {
+            failures.append("手动零值、低额度或双卡异常")
+        }
+        var edited = original
+        edited.remainingPercent = AgentEditor.parsePercent(" 12,5％ ")
+        if edited.remainingPercent != 12.5 || model.saveCustom(edited, replacing: original) != nil || model.low ||
+            model.saveCustom(original, replacing: original) == nil ||
+            model.saveCustom(.init(name: "north", remainingPercent: 55), replacing: nil) == nil ||
+            AgentEditor.parsePercent("0%") != 0 || AgentEditor.parsePercent("abc") != nil ||
+            UsageAgent.percent(0) != "0%" || UsageAgent.percent(0.4) != "0.4%" ||
+            UsageAgent.percent(12.5) != "12.5%" || UsageAgent.percent(0.001) == "0%" {
+            failures.append("自定义编辑、重名、冲突或小数百分比异常")
+        }
+        if model.saveCustom(file, replacing: nil) != nil || model.usageAgents.count != 3 ||
+            AgentPages(model.usageAgents, index: 1).items != [.custom(file)] {
+            failures.append("第三个智能体无法单独访问")
+        }
+        let saved = model.sources
+        if let data = try? JSONEncoder().encode(saved),
+           let decoded = try? JSONDecoder().decode(DataSources.self, from: data), decoded == saved {
+            model.sources = decoded
+        } else { failures.append("智能体列表、身份或原有开关未完整保存") }
+        model.isDemo = true
+        model.removeAgent(.builtin(.codex))
+        model.addBuiltin(.claude)
+        model.removeAgent(.custom(edited))
+        if model.saveCustom(original, replacing: edited) == nil || model.sources != saved ||
+            !model.customSnapshots.isEmpty || model.usageAgents != [.builtin(.codex), .builtin(.claude)] {
+            failures.append("演示修改了真实配置或混入自定义读数")
+        }
+        model.isDemo = false
+        if model.usageAgents != saved.agents || !model.quotas.isEmpty || model.remaining(.custom(edited)) != 12.5 {
+            failures.append("退出演示后未恢复原智能体")
+        }
+        model.removeAgent(.custom(file))
+        model.removeAgent(.builtin(.codex))
+        let final = AgentPages(model.usageAgents, index: 1)
+        if final.index != 0 || final.items != [.custom(edited)] || !model.sources.sessions || model.sources.monitor {
+            failures.append("移除智能体后页码、卡片或开关异常")
+        }
+        return failures
     }
 
     private static func calendarChecks() -> [String] {

@@ -11,5 +11,7 @@
 | V0.5 | 系统监控增强、设备电量 | [任务单](V0.5-Prompt.md) · [验收](V0.5-Acceptance.md) |
 | V0.6 | 日历、天气、通知中心 | [任务单](V0.6-Prompt.md) · [验收](V0.6-Acceptance.md) |
 | V1.0 | 七页联动、按需刷新、十分钟性能测试与独立分发准备 | [任务单](V1.0-Prompt.md) · [验收](V1.0-Acceptance.md) · [发布清单](Release.md) |
+| V1.1 | 智能体管理、单卡与多卡布局、自定义用量 | [任务单](V1.1-Prompt.md) · [验收](V1.1-Acceptance.md) |
+| V1.2 | 图标导航、独立主页面、计划与提醒 | [任务单](V1.2-Prompt.md) · [验收](V1.2-Acceptance.md) |
 
-版本交付文件位于项目的 `outputs/`。开发构建由 `dist/MacDeck.app` 启动。旧版压缩包与新版本分别保留。1.0.0 构建 10 的交付范围是本地候选版。公开分发另需开发者签名、公证、终验和发布授权。
+版本交付文件位于项目的 `outputs/`。开发构建由 `dist/MacDeck.app` 启动。旧版压缩包与新版本分别保留。[V1.2.0 构建 12](https://github.com/thorough0228/BrimDeck_Mac/releases/tag/V1.2.0) 包含 V1.1 的智能体管理和 V1.2 的主导航与计划功能。GitHub 保留 V1.0.0 供回退。

@@ -40,6 +40,7 @@ struct TodayChecks {
         precondition(CommandLine.arguments.count == 1)
         precondition(WeatherModel.selfTest().isEmpty && InboxModel.selfTest().isEmpty)
         do {
+            try await PlannerChecks.run()
             try await WeatherChecks.run()
             await InboxChecks.run()
         } catch {

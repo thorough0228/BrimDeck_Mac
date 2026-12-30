@@ -92,38 +92,24 @@ struct GlyphButton: View {
 }
 
 extension DeckPage {
-    var shortcut: KeyEquivalent {
-        switch self {
-        case .usage: "1"
-        case .sessions: "2"
-        case .system: "3"
-        case .settings: "4"
-        case .music: "5"
-        case .transfer: "6"
-        case .today: "7"
-        }
-    }
+    static let navigationOrder: [Self] = [
+        .usage, .sessions, .system, .devices, .music, .transfer, .planner, .weather, .notifications, .settings
+    ]
+    var shortcut: KeyEquivalent { KeyEquivalent(Character(shortcutDigit)) }
+    var label: String { menuTitle }
 
-    var label: String {
-        switch self {
-        case .usage: return "用量"
-        case .sessions: return "会话"
-        case .system: return "系统"
-        case .settings: return "设置"
-        case .music: return "音乐"
-        case .transfer: return "中转"
-        case .today: return "今日"
-        }
-    }
     var icon: String {
         switch self {
-        case .usage: return "chart.pie.fill"
-        case .sessions: return "terminal"
-        case .system: return "waveform.path.ecg"
-        case .settings: return "gearshape"
-        case .music: return "music.note"
-        case .transfer: return "tray.2"
-        case .today: return "calendar"
+        case .usage: "chart.pie.fill"
+        case .sessions: "terminal"
+        case .system: "waveform.path.ecg"
+        case .devices: "battery.75percent"
+        case .settings: "gearshape"
+        case .music: "music.note"
+        case .transfer: "tray.2"
+        case .planner: "calendar"
+        case .weather: "cloud.sun"
+        case .notifications: "bell"
         }
     }
 }
@@ -134,7 +120,7 @@ struct DashboardView: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            header.frame(height: 38)
+            header.frame(height: 38).zIndex(1)
             Group {
                 switch state.page {
                 case .usage: UsagePage(model: model, state: state)
@@ -145,8 +131,14 @@ struct DashboardView: View {
                 case .transfer:
                     TransferPage(transfer: model.transfer, state: state)
                         .id(model.isDemo)
-                case .today:
-                    TodayPage(model: model, state: state).id(model.isDemo)
+                case .devices:
+                    DeviceOverview(power: model.power, history: model.systemHistory).id(model.isDemo)
+                case .planner:
+                    PlannerPage(planner: model.planner, agenda: model.agenda, drafts: model.drafts, state: state).id(model.isDemo)
+                case .weather:
+                    WeatherDashboard(weather: model.weather, state: state).id(model.isDemo)
+                case .notifications:
+                    NotificationsDashboard(inbox: model.inbox, state: state).id(model.isDemo)
                 }
             }
             .frame(width: 568, height: 278)
@@ -167,26 +159,26 @@ struct DashboardView: View {
         .buttonStyle(.plain)
         .onAppear {
             model.watchDashboard(state, mounted: true)
-            model.watchSystem(state, state.page == .system)
+            model.watchSystem(state, state.page == .system || state.page == .devices)
             model.watchMusic(state, mounted: true)
         }
         .onChange(of: state.page) { _, page in
+            if page != .settings && state.addingAgent { state.addingAgent = false }
             model.watchDashboard(state, mounted: true)
-            model.watchSystem(state, page == .system)
+            model.watchSystem(state, page == .system || page == .devices)
             model.watchMusic(state, mounted: true)
         }
-        .onChange(of: state.expanded) { _, _ in
+        .onChange(of: state.expanded) { _, active in
+            if !active && state.hoveredPage != nil { state.hoveredPage = nil }
             model.watchDashboard(state, mounted: true)
-            model.watchSystem(state, state.page == .system)
+            model.watchSystem(state, state.page == .system || state.page == .devices)
             model.watchMusic(state, mounted: true)
         }
-        .onChange(of: state.systemSection) { _, _ in
-            model.watchSystem(state, state.page == .system)
+        .onChange(of: state.plannerDate) { _, _ in
+            if state.page == .planner { model.watchDashboard(state, mounted: true) }
         }
-        .onChange(of: state.settingsSection) { _, _ in
-            model.watchDashboard(state, mounted: true)
-        }
-        .onChange(of: state.todaySection) { _, _ in
+        .onChange(of: state.settingsSection) { _, section in
+            if section != .sources && state.addingAgent { state.addingAgent = false }
             model.watchDashboard(state, mounted: true)
         }
         .onDisappear {
@@ -197,21 +189,22 @@ struct DashboardView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 0) {
             Image(systemName: "rectangle.topthird.inset.filled")
                 .foregroundStyle(Ink.mint).font(.system(size: 17, weight: .semibold))
-                .padding(.leading, 5).accessibilityLabel("MacDeck").help("MacDeck")
-            Spacer(minLength: 3)
-            ForEach(DeckPage.allCases, id: \.self) { page in
-                if page == .today {
-                    TodayTab(inbox: model.inbox, state: state)
+                .frame(width: 36).accessibilityLabel("MacDeck").help("MacDeck")
+            Spacer().frame(width: 12)
+            ForEach(DeckPage.navigationOrder, id: \.self) { page in
+                if page == .notifications {
+                    NotificationTab(inbox: model.inbox, state: state)
                 } else {
                     PageTab(page: page, state: state, count: page == .sessions ? model.waiting : 0)
                 }
             }
-            Spacer(minLength: 3)
+            Spacer().frame(width: 12)
             GlyphButton(icon: state.pinned ? "pin.fill" : "pin", title: state.pinned ? "取消固定" : "固定面板",
                         active: state.pinned) { state.pinned.toggle() }
+            Spacer().frame(width: 2)
             GlyphButton(icon: "xmark", title: "收起面板") { state.onClose() }
         }
     }
@@ -229,8 +222,16 @@ struct DashboardView: View {
                 MusicFooter(music: model.music) { model.isDemo = true }
             } else if state.page == .transfer {
                 TransferFooter(transfer: model.transfer) { model.isDemo = true }
-            } else if state.page == .today {
-                TodayFooter(model: model, section: state.todaySection)
+            } else if state.page == .planner {
+                PlannerFooter(planner: model.planner, agenda: model.agenda, state: state)
+            } else if state.page == .weather {
+                WeatherFooter(weather: model.weather)
+            } else if state.page == .notifications {
+                InboxStatus(inbox: model.inbox)
+                Spacer(minLength: 4)
+                if !model.isDemo {
+                    TransferButton(title: "体验演示", icon: "play.circle", tint: Ink.mint) { model.isDemo = true }
+                }
             } else if let notice = model.notice {
                 Text(notice).foregroundStyle(.white)
             } else if let error = model.listenerError {
@@ -238,7 +239,7 @@ struct DashboardView: View {
             } else {
                 switch state.page {
                 case .usage:
-                    if model.quotas.isEmpty {
+                    if model.usageAgents.isEmpty {
                         Label("工具按需连接，数据仅在本机处理", systemImage: "lock")
                     } else {
                         Label("圆环表示剩余额度", systemImage: "circle.dashed")
@@ -247,31 +248,25 @@ struct DashboardView: View {
                     Label("审批与回复在原工具中完成", systemImage: "arrow.up.forward.app")
                 case .system:
                     SystemHint(section: state.systemSection, demo: model.isDemo, enabled: model.sources.monitor)
+                case .devices:
+                    Label(model.isDemo ? "模拟电量 · 未读取本机蓝牙设备" : "蓝牙设备仅在点按读取时查询，离开设备页后清除",
+                          systemImage: "lock")
                 case .settings:
                     Label(model.isDemo ? "演示隔离中 · 退出后需手动重启剪贴板记录" : "演示会暂停剪贴板记录，断开音乐、日历并清除天气",
                           systemImage: "hand.raised")
                         .minimumScaleFactor(0.85)
-                case .music, .transfer, .today: EmptyView()
+                case .music, .transfer, .planner, .weather, .notifications: EmptyView()
                 }
             }
-            if ![DeckPage.music, .transfer, .today].contains(state.page) { Spacer(minLength: 2) }
-            if !model.isDemo && state.page == .usage && model.sources.codex {
-                Button { model.refresh() } label: {
-                    Label(model.refreshing ? "正在刷新" : "刷新 Codex", systemImage: "arrow.clockwise")
-                        .padding(.horizontal, 9).frame(height: 26)
-                }.buttonStyle(DeckButtonStyle(tint: Ink.mint, active: true))
-                .disabled(model.refreshing)
+            if ![DeckPage.music, .transfer, .planner, .weather, .notifications].contains(state.page) { Spacer(minLength: 2) }
+            if !model.isDemo && state.page == .usage {
+                usageControls
             } else if state.page == .settings {
                 Button { state.onPreferences() } label: {
                     Label("外观与快捷键", systemImage: "menubar.rectangle")
                         .padding(.horizontal, 6).frame(height: 24)
                 }.buttonStyle(DeckButtonStyle())
-            } else if !model.isDemo && state.page == .usage && !model.sources.codex {
-                Button { model.isDemo = true } label: {
-                    Label("体验演示", systemImage: "play.circle")
-                        .padding(.horizontal, 7).frame(height: 24)
-                }.buttonStyle(DeckButtonStyle(tint: Ink.mint, active: true))
-            } else if state.page == .system && state.systemSection != .devices && (model.sources.monitor || model.isDemo) {
+            } else if state.page == .system && (model.sources.monitor || model.isDemo) {
                 SystemSampleCount(history: model.systemHistory)
             } else if state.page == .sessions {
                 Text(model.isDemo ? "演示中无法跳转" : "共 \(model.sessions.count) 个会话")
@@ -289,12 +284,48 @@ struct DashboardView: View {
         .foregroundStyle(Ink.muted)
         .padding(.horizontal, 4)
     }
+
+    @ViewBuilder private var usageControls: some View {
+        let agents = model.usageAgents
+        let page = AgentPages(agents, index: state.usagePage)
+        if agents.isEmpty {
+            Button { model.isDemo = true } label: {
+                Label("体验演示", systemImage: "play.circle")
+                    .padding(.horizontal, 7).frame(height: 24)
+            }.buttonStyle(DeckButtonStyle(tint: Ink.mint, active: true))
+        } else {
+            let codex = page.items.contains(.builtin(.codex))
+            let files = page.items.compactMap { agent -> UUID? in
+                guard case .custom(let item) = agent, item.fileURL != nil else { return nil }
+                return item.id
+            }
+            if page.count > 1 {
+                AgentPager(page: page) { state.selectUsagePage($0, count: page.count) }.fixedSize()
+            }
+            Button {
+                SettingsRoute.sources.open(state)
+                let management = AgentPages(agents, index: page.index * 2 / 3, size: 3)
+                state.selectUsageSettingsPage(management.index, count: management.count)
+            } label: {
+                Label("管理智能体", systemImage: "slider.horizontal.3")
+                    .padding(.horizontal, 8).frame(height: 26)
+            }.buttonStyle(DeckButtonStyle(tint: Ink.mint, active: !codex && files.isEmpty)).fixedSize()
+            if codex || !files.isEmpty {
+                let busy = (codex && model.refreshing) || files.contains { model.customSnapshots[$0]?.isRefreshing == true }
+                Button { model.refresh(codex: codex, files: !files.isEmpty) } label: {
+                    Label(busy ? "正在刷新" : "刷新用量", systemImage: "arrow.clockwise")
+                        .padding(.horizontal, 9).frame(height: 26)
+                }.buttonStyle(DeckButtonStyle(tint: Ink.mint, active: true)).fixedSize()
+                .disabled(busy)
+            }
+        }
+    }
 }
 
-private struct TodayTab: View {
+private struct NotificationTab: View {
     @ObservedObject var inbox: InboxModel
     @ObservedObject var state: DeckState
-    var body: some View { PageTab(page: .today, state: state, count: inbox.unreadCount) }
+    var body: some View { PageTab(page: .notifications, state: state, count: inbox.unreadCount) }
 }
 
 private struct PageTab: View {
@@ -304,19 +335,62 @@ private struct PageTab: View {
 
     var body: some View {
         let selected = state.page == page
-        let hint = count == 0 ? "" : page == .today ? "，\(count) 条未读" : "，\(count) 项待处理"
-        return Button { state.page = page } label: {
-            HStack(spacing: 4) {
-                Image(systemName: page.icon).font(.system(size: 12, weight: .medium))
-                Text(page.label).font(.system(size: 12.5, weight: selected ? .bold : .medium))
-                if count > 0 { Circle().fill(Ink.amber).frame(width: 5, height: 5) }
-            }.frame(width: 63, height: 32)
+        let hover = state.hoveredPage == page
+        let hint = count == 0 ? "" : page == .notifications ? "，\(count) 条未读" : "，\(count) 项待处理"
+        Button { state.page = page } label: {
+            Image(systemName: page.icon)
+                .font(.system(size: 16.5, weight: selected ? .semibold : .medium))
+                .frame(width: 39, height: 34)
+                .overlay(alignment: .topTrailing) {
+                    if count > 0 {
+                        Circle().fill(Ink.amber).frame(width: 5, height: 5)
+                            .padding(.trailing, 4).padding(.top, 4)
+                    }
+                }
+                .background(Color.white.opacity(hover && !selected ? 0.035 : 0), in: RoundedRectangle(cornerRadius: 8))
+                .frame(width: 45, height: 36)
         }
-        .buttonStyle(DeckButtonStyle(tint: selected ? Ink.mint : .white, active: selected))
+        .buttonStyle(NavigationStyle(selected: selected, hover: hover))
+        .background {
+            if state.sheetHost != nil { NavigationHoverArea(state: state, page: page) }
+        }
+        .overlay(alignment: .bottom) {
+            if hover {
+                HStack(spacing: 6) {
+                    Text(page.label).foregroundStyle(.white)
+                    Text("⌘" + page.shortcutDigit).foregroundStyle(Ink.muted).monospacedDigit()
+                }
+                .font(.system(size: 11.5, weight: .medium))
+                .padding(.horizontal, 9).frame(height: 25).fixedSize()
+                .background(Color(white: 0.17), in: RoundedRectangle(cornerRadius: 7))
+                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.white.opacity(0.22), lineWidth: 0.7))
+                .shadow(color: .black.opacity(0.5), radius: 5, y: 2)
+                .offset(y: 27).allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityLabel(page.label + hint)
-        .help(page.label + hint + "  ⌘" + String(page.shortcut.character))
         .keyboardShortcut(page.shortcut, modifiers: .command)
+    }
+}
+
+private struct NavigationStyle: ButtonStyle {
+    let selected: Bool
+    let hover: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func makeBody(configuration: Configuration) -> some View {
+        let tint = selected ? Ink.mint : Color.white
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        configuration.label
+            .foregroundStyle(selected || hover ? tint : Ink.muted)
+            .background {
+                shape.fill(tint.opacity(selected ? (hover ? 0.21 : 0.135) : hover ? 0.065 : 0))
+                    .overlay(shape.strokeBorder(tint.opacity(contrast == .increased ? 0.6 : selected ? 0.15 : 0), lineWidth: 0.75))
+                    .frame(width: 39, height: 34)
+            }
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.55 : 1)
     }
 }
 
@@ -332,13 +406,26 @@ struct CompactView: View {
     }
 
     static func timerDue(_ items: [InboxItem]) -> Bool {
-        items.contains { !$0.isRead && !$0.isSession }
+        items.contains { !$0.isRead && !$0.isSession && $0.planDate == nil }
     }
 
     var body: some View {
         HStack(spacing: 0) {
-            HStack(spacing: 7) {
-                ForEach(AIProvider.allCases, id: \.self) { p in ring(p) }
+            let agents = model.usageAgents
+            HStack(spacing: agents.count > 2 ? 4 : 7) {
+                if agents.isEmpty {
+                    Image(systemName: "rectangle.topthird.inset.filled").foregroundStyle(Ink.mint)
+                        .font(.system(size: 16, weight: .semibold)).accessibilityLabel("尚未添加智能体")
+                } else {
+                    ForEach(agents.prefix(2)) { agent in ring(agent) }
+                    if agents.count == 1, let value = model.remaining(agents[0]) {
+                        Text(UsageAgent.percent(value)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.76)
+                            .accessibilityHidden(true)
+                    } else if agents.count > 2 {
+                        Text("+\(agents.count - 2)").font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(Ink.muted).lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                }
             }.frame(width: 78)
             Color.black.frame(width: gap)
             HStack(spacing: 4) {
@@ -352,7 +439,9 @@ struct CompactView: View {
                     Text("\(model.waiting) 待处理")
                 } else if Self.timerDue(inbox.items) {
                     Image(systemName: "alarm.fill").foregroundStyle(Ink.amber).accessibilityHidden(true)
-                    Text("时间到").fontWeight(.semibold).accessibilityLabel("计时提醒已到，请查看今日通知")
+                    Text("时间到").fontWeight(.semibold).accessibilityLabel("计时提醒已到，请查看通知")
+                } else if let alert = inbox.items.first(where: { !$0.isRead && $0.planDate != nil }) {
+                    CompactPlan(planner: model.planner, alert: alert)
                 } else if model.low {
                     Label("额度低", systemImage: "exclamationmark.circle").foregroundStyle(Ink.amber)
                 } else if let notice = model.notice, notice.count < 6 {
@@ -361,7 +450,7 @@ struct CompactView: View {
                     Image(systemName: "waveform").foregroundStyle(Ink.mint)
                     Text("\(model.running) 运行")
                 } else {
-                    Text("MacDeck").font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                    CompactPlan(planner: model.planner)
                 }
             }
             .lineLimit(1).minimumScaleFactor(0.77)
@@ -373,22 +462,57 @@ struct CompactView: View {
         .background(Color.black)
     }
 
-    private func ring(_ p: AIProvider) -> some View {
-        let stale = model.stale(p)
-        let value = stale ? nil : model.windows(p).first?.remainingPercent
+    private func ring(_ agent: UsageAgent) -> some View {
+        let value = model.remaining(agent)
+        let tint: Color
+        switch agent {
+        case .builtin(let p): tint = p.accent
+        case .custom: tint = Ink.purple
+        }
         return ZStack {
             Circle().stroke(Color.white.opacity(0.24), style: StrokeStyle(lineWidth: 2.4, dash: value == nil ? [2, 2] : []))
-            if let value {
+            if let value, value > 0 {
                 Circle().trim(from: 0, to: value / 100)
-                    .stroke(value <= 10 ? Ink.red : p.accent,
+                    .stroke(value <= 10 ? Ink.red : tint,
                             style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
                     .rotationEffect(.degrees(-90))
             }
-            Image(systemName: p.symbol).font(.system(size: 8, weight: .bold))
-                .foregroundStyle(stale ? Ink.muted : p.accent)
+            Group {
+                switch agent {
+                case .builtin(let provider): Image(systemName: provider.symbol)
+                case .custom: Text(String(agent.name.prefix(1)).uppercased()).lineLimit(1)
+                }
+            }.font(.system(size: 8, weight: .bold))
+                .foregroundStyle(value == nil ? Ink.muted : tint)
         }
         .frame(width: 20, height: 20)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(p.title + (value.map { " 剩余 \(Int($0.rounded()))%" } ?? (stale ? " 已过期" : " 暂无额度")))
+        .accessibilityLabel(agent.name + (value.map { " 剩余 " + UsageAgent.percent($0) } ?? " 暂无额度"))
+    }
+}
+
+private struct CompactPlan: View {
+    @ObservedObject var planner: PlannerModel
+    var alert: InboxItem?
+
+    var body: some View {
+        if let alert {
+            pair("日程提醒", alert.title, tint: Ink.amber)
+        } else if let summary = planner.summary, !summary.isEmpty {
+            if let split = summary.range(of: " · ") {
+                pair(String(summary[..<split.lowerBound]), String(summary[split.upperBound...]), tint: Ink.mint)
+            } else {
+                Text(verbatim: summary).font(.system(size: 11, weight: .medium)).foregroundStyle(Ink.mint)
+            }
+        } else {
+            Text("MacDeck").font(.system(size: 11.5, weight: .semibold, design: .rounded))
+        }
+    }
+
+    private func pair(_ label: String, _ title: String, tint: Color) -> some View {
+        VStack(spacing: 0) {
+            Text(label).font(.system(size: 9.5, weight: .medium)).foregroundStyle(tint).monospacedDigit()
+            Text(verbatim: title).font(.system(size: 10.5, weight: .medium)).truncationMode(.tail)
+        }.lineLimit(1).frame(width: 65).accessibilityElement(children: .combine)
     }
 }

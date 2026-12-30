@@ -202,7 +202,7 @@ private struct CitySearch: View {
                 HStack {
                     Text(weather.status.isEmpty ? "请选择城市" : weather.status).lineLimit(1).help(weather.status)
                     Spacer()
-                    TodayPager(page: $page, last: last)
+                    PageStepper(page: $page, last: last)
                 }.frame(height: 25)
                 ForEach(weather.cities.dropFirst(min(last, page) * 3).prefix(3)) { city in
                     Button {

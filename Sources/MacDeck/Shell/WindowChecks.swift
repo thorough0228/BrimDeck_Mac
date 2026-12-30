@@ -87,18 +87,31 @@ extension DeckLayout {
 
         let state = DeckState()
         let another = DeckState()
+        errors += usageNavigationChecks()
         another.settingsSection = .about
         if state.settingsSection != .sources || another.settingsSection != .about ||
-            Set(DeckPage.allCases.map(\.menuTitle)).count != 7 { errors.append("settings independence or menu") }
-        another.todaySection = .notifications
-        if state.todaySection != .calendar || another.todaySection != .notifications ||
-            DeckPage.allCases != [.usage, .sessions, .system, .settings, .music, .transfer, .today] {
-            errors.append("Today panel independence or shortcut order")
+            DeckPage.allCases.map(\.menuTitle) != ["用量", "会话", "系统监控", "设置", "音乐", "中转", "计划", "天气", "通知", "设备电量"] {
+            errors.append("settings independence or menu")
+        }
+        let day = state.plannerDate
+        another.plannerSection = .todos
+        another.plannerDate = .distantPast
+        another.systemSection = .details
+        if state.plannerSection != .events || state.plannerDate != day || state.systemSection != .overview ||
+            DeckPage.allCases != [.usage, .sessions, .system, .settings, .music, .transfer, .planner, .weather, .notifications, .devices] ||
+            DeckPage.navigationOrder != [.usage, .sessions, .system, .devices, .music, .transfer, .planner, .weather, .notifications, .settings] ||
+            DeckPage.allCases.map(\.shortcutDigit).joined() != "1234567890" {
+            errors.append("planner panel independence, toolbar or shortcut order")
         }
         var focus: [Bool] = []
         state.onPinChange = { [weak state] in focus.append(state?.wantsKeyboard == true) }
         state.expanded = true
         state.page = .system
+        for page in DeckPage.navigationOrder {
+            state.hoveredPage = page
+            if state.hoveredPage != page || state.page != .system || another.hoveredPage != nil ||
+                !focus.isEmpty || state.wantsKeyboard { errors.append("icon hover changed a page or stole focus") }
+        }
         let pending = Date(timeIntervalSinceReferenceDate: 60)
         state.selectPage(requested: nil, latestWait: pending, reopening: false)
         if state.page != .system { errors.append("pending request interrupted active page") }
@@ -108,7 +121,9 @@ extension DeckLayout {
         state.pinned = true
         state.expanded = false
         state.pinned = false
-        if focus != [true, false, true, false] || state.wantsKeyboard { errors.append("pin focus lifecycle") }
+        if focus != [true, false, true, false] || state.wantsKeyboard || state.hoveredPage != nil {
+            errors.append("pin focus or tooltip lifecycle")
+        }
         state.selectPage(requested: nil, latestWait: pending, reopening: true)
         if state.page != .system { errors.append("pending request interrupted re-open") }
         state.selectPage(requested: nil, latestWait: pending, reopening: false)
@@ -117,6 +132,58 @@ extension DeckLayout {
         state.selectPage(requested: nil, latestWait: pending, reopening: false)
         if state.page != .settings { errors.append("repeated pending request") }
         return errors
+    }
+
+    @MainActor private static func usageNavigationChecks() -> [String] {
+        let primary = DeckState(), external = DeckState()
+        let fixture = DashboardModel()
+        fixture.showUsagePreview(.codex)
+        guard fixture.isUsagePreview, !fixture.isDemo, fixture.usageAgents == [.builtin(.codex)],
+              fixture.windows(.codex).count == 1, fixture.windows(.codex).first?.remainingPercent == 78,
+              fixture.quotas[.codex]?.dailyTokens.count == 7 else { return ["single Codex window or 7-day trend"] }
+        fixture.showUsagePreview(.claude)
+        guard fixture.usageAgents == [.builtin(.claude)] else { return ["single Claude window"] }
+        fixture.showUsagePreview(.multiple)
+        let pages = AgentPages(fixture.usageAgents, index: 1)
+        guard pages.count == 2, pages.items.count == 1, case .custom(let last) = pages.items.first else {
+            return ["missing custom usage page"]
+        }
+        primary.forInteraction()
+        guard !primary.pinned else { return ["collapsed interaction took focus"] }
+        primary.expanded = true
+        primary.selectUsagePage(Int.max, count: pages.count)
+        primary.selectUsageSettingsPage(1, count: 2)
+        primary.addingAgent = true
+        primary.selectPage(requested: .settings, latestWait: nil, reopening: false)
+        primary.selectPage(requested: .usage, latestWait: nil, reopening: false)
+        guard primary.usagePage == 1, primary.usageSettingsPage == 1, !primary.wantsKeyboard,
+              external.usagePage == 0, external.usageSettingsPage == 0, !external.addingAgent else {
+            return ["usage page travel, preview focus or per-display independence"]
+        }
+        primary.forInteraction()
+        guard primary.wantsKeyboard, !external.wantsKeyboard else { return ["manual edit focus"] }
+        // At four agents both the 2-column dashboard and the 3-row manager have two pages.
+        let manual = CustomUsageAgent(name: "Orbit", remainingPercent: 0)
+        guard fixture.saveCustom(manual, replacing: nil) == nil else { return ["manual fixture creation"] }
+        primary.reconcileUsagePages(fixture.usageAgents)
+        guard primary.usagePage == 1, primary.usageSettingsPage == 1 else { return ["valid second page reset"] }
+        fixture.removeAgent(.custom(manual))
+        primary.reconcileUsagePages(fixture.usageAgents)
+        guard primary.usagePage == 1, primary.usageSettingsPage == 0 else { return ["settings page after removal"] }
+        fixture.removeAgent(.builtin(.claude))
+        primary.reconcileUsagePages(fixture.usageAgents)
+        guard primary.usagePage == 0, primary.usageSettingsPage == 0 else { return ["built-in removal page bounds"] }
+        AgentEditor.add(.claude, model: fixture, state: primary)
+        guard fixture.usageAgents.count == 3, primary.usagePage == 0 else { return ["built-in add navigation"] }
+        primary.selectUsagePage(1, count: 2)
+        fixture.removeAgent(.custom(last))
+        primary.reconcileUsagePages(fixture.usageAgents)
+        guard primary.usagePage == 0 else { return ["custom removal page bounds"] }
+        primary.selectUsageSettingsPage(Int.min, count: 0)
+        fixture.showUsagePreview(.empty)
+        guard primary.usagePage == 0, primary.usageSettingsPage == 0,
+              AgentPages(fixture.usageAgents, index: 1).items.isEmpty else { return ["usage page bounds after removal"] }
+        return []
     }
 
     private static func hoverReentryChecks(_ layout: DeckLayout, other: DeckLayout) -> [String] {

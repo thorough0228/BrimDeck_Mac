@@ -3,8 +3,8 @@ import SwiftUI
 struct SettingsAbout: View {
     let state: DeckState
 
-    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0"
-    static let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "10"
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.2.0"
+    static let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "12"
 
     var body: some View {
         HStack(spacing: 12) {
@@ -37,8 +37,8 @@ struct SettingsAbout: View {
                 }
                 Text("固定面板后按快捷键切页，或直接点选。")
                     .font(.system(size: 11.5)).foregroundStyle(Ink.muted)
-                Grid(horizontalSpacing: 8, verticalSpacing: 7) {
-                    ForEach(0..<4, id: \.self) { row in
+                Grid(horizontalSpacing: 8, verticalSpacing: 5) {
+                    ForEach(0..<(DeckPage.allCases.count + 1) / 2, id: \.self) { row in
                         GridRow {
                             destination(DeckPage.allCases[row * 2])
                             if row * 2 + 1 < DeckPage.allCases.count {
@@ -66,7 +66,7 @@ struct SettingsAbout: View {
                 Spacer(minLength: 3)
                 Text("⌘" + String(page.shortcut.character)).monospacedDigit()
             }.font(.system(size: 12, weight: .medium))
-                .padding(.horizontal, 10).frame(width: 128, height: 33)
+                .padding(.horizontal, 10).frame(width: 128, height: 29)
                 .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 8))
         }.buttonStyle(DeckButtonStyle(tint: Ink.blue)).accessibilityLabel("打开" + page.label)
     }

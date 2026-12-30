@@ -46,6 +46,16 @@ extension AgendaModel {
         check(model.selectedDate == date(2, 29) && model.events.allSatisfy { $0.overlaps(month) }, "演示切月")
         model.goToday()
         check(model.selectedDate == date(1, 31), "回到今天")
+        let a = NSObject(), b = NSObject()
+        model.setVisibleMonth(date(2, 4), for: ObjectIdentifier(a))
+        model.setVisibleMonth(date(6, 5), for: ObjectIdentifier(b))
+        check(!model.events(in: date(2, 15)).isEmpty && !model.events(in: date(6, 2)).isEmpty &&
+              model.events(in: date(3, 2)).isEmpty && model.events(in: date(1, 31)).isEmpty, "多屏按月读取")
+        let count = model.events(in: date(2, 4)).count
+        model.setVisibleMonth(date(2, 29), for: ObjectIdentifier(b))
+        model.setVisibleMonth(nil, for: ObjectIdentifier(a))
+        check(count > 0 && model.events.count == count && model.events(in: date(6, 5)).isEmpty, "多屏同月去重")
+        model.setVisibleMonth(nil, for: ObjectIdentifier(b))
         model.stop()
         check(!model.isDemo && !model.connected && model.events.isEmpty, "日历停止清理")
 

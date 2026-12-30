@@ -30,11 +30,12 @@
 
 - **A 与 B**　A 管理 `DeckState`、`DeckLayout`、窗口定位、焦点、命中区域和窗口展开收起动画。B 管理 `DashboardView`、`CompactView` 和面板内部动效。改尺寸、页面枚举或窗口回调时先约定接口。
 - **系统监控**　A 维护 `SystemMonitor` 与 `MachineSample`，B 在 `DashboardModel` 中根据页面可见性启停采样并由 `SystemPage` 绘图。现有 `Tests/Integration/` 同时覆盖部分采样逻辑，A 提供用例和期望值，C 负责修改该测试文件。
-- **设备电量**　A 提供内置电池、供电和热状态。B 维护每屏独立的系统子页与共享可见性，C 维护 `Services/Power/`。只有用户在设备页主动请求才可查询已连接外设。退出最后一个设备页、切换演示、关闭监控或退出应用时，取消查询并清理真实结果。不得保存或输出外设名称、地址、序列号或原始报告到日志。
-- **今日**　A 在 `Native/Today/` 维护日历授权、日程读取和本地通知适配，B 负责七页导航、月历和城市搜索等交互、多屏可见性与会话状态映射。C 在 `Services/Today/` 负责城市和天气查询、站内消息及定时提醒。月历本身无需授权。显式连接后才可访问日程，永不修改日程。天气按手动提交的城市查询，不采集设备位置。只处理本应用的通知，系统提醒单独开启。演示使用隔离样本，默认测试不得联网、读取日历、弹出授权或实际发送通知。
+- **设备电量**　A 提供内置电池、供电和热状态。B 维护独立的设备电量页与多屏可见性，C 维护 `Services/Power/`。只有用户在设备页主动请求才可查询已连接外设。退出最后一个设备页、切换演示或退出应用时，取消查询并清理真实结果。系统监控开关不影响设备电量。不得保存或输出外设名称、地址、序列号或原始报告到日志。
+- **计划、天气、通知**　这三个页面可直接打开。A 负责原生日程和待办编辑器，在 `Native/Today/` 维护日历授权、日程读取和本地通知适配，B 负责十页图标导航、悬停名称、计划交互和城市搜索、多屏可见性与会话状态映射。C 在 `Services/Today/` 负责本地计划读写、重复和提醒、城市和天气查询、站内消息及定时提醒。编辑本地计划无需授权。显式连接后才可访问日程，永不修改系统日历中的日程。天气按手动提交的城市查询，不采集设备位置。只处理本应用的通知，系统提醒单独开启。演示使用隔离样本，默认测试不得联网、读取日历、弹出授权或实际发送通知。
 - **音乐**　A 提供本地播放、音频电平和权限用途声明。B 负责页面、文件选择、歌词与电平展示，汇总各屏幕的音乐页可见性。C 管理共享播放器模型、播放队列、外部控制、歌词解析和采集生命周期。进度和时长以秒为单位，电平范围为 0 到 1，区分静音与读数不可用。只在用户选择后操作相应播放器，外部电平单独开启，离开音乐页停止外部采集。验收默认用模拟输入和静音样本。
 - **剪贴板与文件中转**　A 在 `Native/Transfer/` 处理粘贴板访问、图文和文件类型，在 `Shell/` 处理窗口拖放与拖出手柄。B 负责两个子页、键盘焦点、文件选择和清空确认。C 在 `Services/Transfer/` 管理共享历史、收藏、隐私规则、文件引用与身份校验。复制、拖出和 Finder 定位使用同一套文件有效性规则。移除和清空只处理引用。
 - **B 与 C**　C 维护 `IntegrationHub`、`IntegrationModels`、事件解析、去重和字段含义。B 负责将结果映射到展示状态和操作入口。新增字段须明确单位、可空性、时效和错误处理。
+- **用量智能体**　B 维护设置中的智能体列表和旧偏好兼容。用量页与收起胶囊共用已启用的来源，避免按内置工具枚举生成占位卡。A 维护各屏页码与编辑窗口焦点。C 维护账号查询和自定义用量读取，按来源清理过期或已移除的结果。用量配置独立于会话钩子，测试使用合成数据。
 - **跨页设置**　A 维护菜单入口、`DeckPage` 和按屏的 `SettingsSection`。B 维护数据源、功能、关于三个子页和跳转规则。设置与业务页共用同一个服务状态，禁止另存开关副本。C 提供停止、断开、清除等操作，验证退出、演示切换、过期和迟到的结果。
 - **发行准备**　A 管理 `Resources/` 中的权限说明、隐私清单、签名权限和构建流程。C 管理 `scripts/verify-release.sh`、对应测试与[检查说明](docs/ReleaseChecks.md)。00 根据[发布清单](docs/Release.md)分别记录本地候选和公开分发的验证结论。开发者签名、上传公证和公开发布均须在用户授权范围内操作。
 - **构建产物**　`.build/` 用于构建和隔离测试，`dist/` 放置当前应用与压缩包。并行调试各用独立输出目录。00 指定唯一打包执行者，默认由 A 执行或由 00 运行现有脚本，其他会话不得同时覆盖发布包。
@@ -76,13 +77,15 @@ MacDeck 使用 SwiftPM、SwiftUI、AppKit，目标 macOS 14 及以上，优先 A
 | 离线自测 | `dist/MacDeck.app/Contents/MacOS/MacDeck --self-test` | 布局、展示状态、集成和采样计算 |
 | 界面预览 | `dist/MacDeck.app/Contents/MacOS/MacDeck --preview .build/previews` | 检查实际图片，覆盖收起、展开、空状态和演示态 |
 | 窗口验收 | `dist/MacDeck.app/Contents/MacOS/MacDeck --smoke-test` | 会短暂显示测试窗口，检查开合、焦点、穿透和隐藏 |
-| 七页联动 | `dist/MacDeck.app/Contents/MacOS/MacDeck --navigation-smoke-test` | 已解锁图形会话，检查 ⌘1 至 ⌘7、天气输入和 Esc，同时保留独立中转窗口检查 |
-| 性能验收 | `dist/MacDeck.app/Contents/MacOS/MacDeck --performance-test 600` | 预热七页，记录普通动效与减少动态效果，收起静置满 600 秒，记录进程单核 CPU、首尾 RSS、辅助进程与负载条件 |
+| 顶部悬停 | `dist/MacDeck.app/Contents/MacOS/MacDeck --hover-smoke-test` | 对十个图标派发局部移入和移出事件，核对提示、焦点和当前页 |
+| 十页联动 | `dist/MacDeck.app/Contents/MacOS/MacDeck --navigation-smoke-test` | 已解锁图形会话，检查 ⌘1 至 ⌘9、⌘0、天气输入和 Esc，同时保留独立中转窗口检查 |
+| 性能验收 | `dist/MacDeck.app/Contents/MacOS/MacDeck --performance-test 600` | 预热十页，记录普通动效与减少动态效果，收起静置满 600 秒，记录进程单核 CPU、首尾 RSS、辅助进程与负载条件 |
 | 版本核验 | `scripts/verify-release.sh` | 本地验证与分发验证分开。检查解压后的应用、源码独立构建、两份 ZIP 的 SHA-256 和历史包完整性 |
 | 音乐窗口 | `dist/MacDeck.app/Contents/MacOS/MacDeck --music-smoke-test` | 以无声演示验证进度、电平、暂停、歌词定位、焦点和收起后停止高频刷新 |
 | 中转窗口 | `dist/MacDeck.app/Contents/MacOS/MacDeck --transfer-smoke-test` | 独立命名的粘贴板、临时文件、模拟拖放、实际窗口搜索输入与 Esc 释放焦点 |
 | 系统窗口 | `dist/MacDeck.app/Contents/MacOS/MacDeck --system-smoke-test` | 在隔离演示中检查概览、详情、设备切换和焦点 |
-| 今日窗口 | `dist/MacDeck.app/Contents/MacOS/MacDeck --today-smoke-test` | 在隔离演示中检查日历、天气、通知切换和收起 |
+| 计划编辑器 | `dist/MacDeck.app/Contents/MacOS/MacDeck --planner-smoke-test` | 在合成计划中检查原生编辑与确认表单、待办转日程和焦点 |
+| 计划与信息窗口 | `dist/MacDeck.app/Contents/MacOS/MacDeck --today-smoke-test` | 在隔离演示中检查计划、天气、通知切换和收起 |
 | 本机采样 | `dist/MacDeck.app/Contents/MacOS/MacDeck --system-sample-test` | 由 00 单独运行，观察系统汇总指标有效性，不含外设查询 |
 | 服务回归 | `Tests/Integration/run.sh` | 合成数据、配置合并与恢复、事件、IPC 和采样边界 |
 | 媒体回归 | `Tests/Media/run.sh` | 模拟播放器、队列、歌词同步、权限失败、切源与电平释放。另有 `--silent-local` 可通过本机音频输出验证临时全静音 WAV |

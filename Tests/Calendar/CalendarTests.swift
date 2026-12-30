@@ -144,6 +144,35 @@ enum CalendarTests {
         source.grants.removeFirst().resume(returning: true)
         await wait { source.cancelled == 6 }
         precondition(!agenda.isLoading && !agenda.connected && source.results.isEmpty && source.months.count == 7)
-        print("PASS: synthetic calendar boundaries, DST, permissions, store changes, cancellation, stale results and isolation")
+        // Independent displays must not force one another's date, request
+        // intervening months, duplicate a spanning event, or retain hidden data.
+        let a = NSObject(), b = NSObject()
+        agenda.setVisibleMonth(day(3, 28), for: ObjectIdentifier(a))
+        agenda.setVisibleMonth(day(8, 1), for: ObjectIdentifier(b))
+        agenda.setVisible(true)
+        agenda.connect()
+        await wait { source.grants.count == 1 }
+        source.grants.removeFirst().resume(returning: true)
+        await wait { source.months.count == 8 }
+        precondition(source.months[7].start == day(3, 1))
+        let shared = AgendaEvent(id: "multi", title: "跨月", start: day(3, 30), end: day(8, 2), allDay: true)
+        source.results.removeValue(forKey: 7)!.resume(returning: [shared])
+        await wait { source.months.count == 9 }
+        precondition(source.months[8].start == day(8, 1))
+        source.results.removeValue(forKey: 8)!.resume(returning: [shared])
+        await wait { !agenda.isLoading }
+        precondition(agenda.events == [shared] && agenda.events(on: day(8, 1)) == [shared])
+        agenda.setVisibleMonth(day(8, 15), for: ObjectIdentifier(a))
+        await wait { source.months.count == 10 }
+        precondition(source.months[9].start == day(8, 1))
+        agenda.setVisibleMonth(nil, for: ObjectIdentifier(b))
+        source.finish(9)
+        await wait { !agenda.isLoading }
+        precondition(agenda.events.map(\.id) == ["9"] && source.months.count == 10)
+        agenda.setVisibleMonth(nil, for: ObjectIdentifier(a))
+        agenda.setVisible(false)
+        precondition(agenda.events.isEmpty && !agenda.isLoading && source.results.isEmpty)
+        agenda.stop()
+        print("PASS: synthetic calendar boundaries, DST, multi-display month isolation, permissions, store changes, cancellation and stale results")
     }
 }

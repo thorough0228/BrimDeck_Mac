@@ -5,11 +5,41 @@ struct UsagePage: View {
     @ObservedObject var state: DeckState
 
     var body: some View {
-        HStack(spacing: 12) {
-            ForEach(AIProvider.allCases, id: \.self) { p in
-                QuotaCard(model: model, state: state, provider: p)
+        let page = AgentPages(model.usageAgents, index: state.usagePage)
+        if page.items.isEmpty {
+            empty
+        } else {
+            HStack(spacing: 12) {
+                ForEach(page.items) { item in
+                    switch item {
+                    case .builtin(let provider):
+                        QuotaCard(model: model, state: state, provider: provider, wide: page.items.count == 1)
+                    case .custom(let agent):
+                        CustomCard(model: model, state: state, agent: agent, wide: page.items.count == 1)
+                    }
+                }
             }
         }
+    }
+
+    private var empty: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "chart.pie.fill").font(.system(size: 24, weight: .medium))
+                .foregroundStyle(Ink.mint).frame(width: 48, height: 48)
+                .background(Ink.mint.opacity(0.12), in: Circle())
+            Text("添加第一个智能体").font(.system(size: 19, weight: .semibold))
+            Text("连接 Codex 或 Claude Code，也可以手动录入额度或选择本地 JSON 文件。")
+                .foregroundStyle(Ink.muted).font(.system(size: 12.5))
+            Button {
+                state.forInteraction()
+                SettingsRoute.sources.open(state)
+                state.addingAgent = true
+            } label: {
+                Label("添加智能体", systemImage: "plus")
+                    .font(.system(size: 13, weight: .semibold))
+                    .padding(.horizontal, 17).frame(height: 35)
+            }.buttonStyle(DeckButtonStyle(tint: Ink.mint, active: true)).padding(.top, 6)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity).card(tint: Ink.mint)
     }
 }
 
@@ -33,13 +63,12 @@ private struct QuotaCard: View {
     let provider: AIProvider
     private var codex: Bool { provider == .codex }
     private var quota: AIQuota? { model.quotas[provider] }
-    private var enabled: Bool { model.isDemo || model.sources.enabled(provider) }
+    let wide: Bool
     private var stale: Bool { model.stale(provider) }
     private var loading: Bool { codex && model.refreshing }
     private var windows: [AIWindow] { stale ? [] : model.windows(provider) }
     private var stamp: String { quota.map { DeckClock.stamp($0.updatedAt, now: model.now) } ?? "" }
     private var status: String {
-        if !enabled { return "未接入" }
         if loading { return "读取中…" }
         if stale { return "已过期" }
         if let issue = quota?.issue { return issue.title }
@@ -53,7 +82,7 @@ private struct QuotaCard: View {
                 ProviderGlyph(provider: provider)
                 Text(provider.title).font(.system(size: 16, weight: .semibold))
                 Spacer(minLength: 2)
-                if enabled && !loading && (quota?.issue != nil || stale) {
+                if !loading && (quota?.issue != nil || stale) {
                     if codex && !windows.isEmpty {
                         Text(stamp).foregroundStyle(Ink.muted).monospacedDigit()
                     }
@@ -73,51 +102,41 @@ private struct QuotaCard: View {
             }
             .font(.system(size: 11.5, weight: .medium))
             .frame(height: 30)
-            if enabled {
+            if wide {
+                HStack(spacing: 20) {
+                    if windows.count == 1, let item = windows.first {
+                        LargeRing(value: item.remainingPercent, tint: provider.accent,
+                                  title: item.title, detail: countdown(item.resetsAt))
+                            .frame(width: 226)
+                    } else {
+                        readings.frame(width: 226)
+                    }
+                    Rectangle().fill(Ink.rule).frame(width: 1)
+                    VStack(alignment: .leading, spacing: 15) {
+                        Text(codex ? "近 7 日用量" : "当前会话")
+                            .font(.system(size: 14, weight: .semibold))
+                        detail
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(height: 174).padding(.top, 18)
+            } else {
                 readings.frame(height: 126)
                 Rectangle().fill(Ink.rule).frame(height: 1)
-                Group {
-                    if codex {
-                        TokenTrend(week: TokenWeek(stale ? nil : quota, now: model.now),
-                                   message: windows.isEmpty ? nil : quota?.message)
-                    } else {
-                        context
-                    }
-                }
-                .frame(height: 85)
-                .padding(.top, 8)
-            } else {
-                onboarding
+                detail.frame(height: 85).padding(.top, 8)
             }
         }
-        .padding(14)
-        .frame(width: 278, height: 278)
+        .padding(wide ? 20 : 14)
+        .frame(width: wide ? 568 : 278, height: 278)
         .card(tint: provider.accent)
     }
 
-    private var onboarding: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Spacer()
-            Text(codex ? "查看额度与近 7 日用量" : "跟踪额度与上下文")
-                .font(.system(size: 15, weight: .semibold))
-                .padding(.bottom, 9)
-            Text(codex ? "使用本机已登录的 Codex 账号。\n每 5 分钟更新额度和 Token 趋势。" : "接入 Claude Code 终端状态栏。\n收到新响应后显示额度和上下文用量。")
-                .font(.system(size: 12.5)).lineSpacing(4).foregroundStyle(Ink.muted)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer()
-            Button {
-                if codex { model.sources.codex = true }
-                else { SettingsRoute.sources.open(state) }
-            } label: {
-                HStack {
-                    Text(codex ? "连接 Codex" : "查看接入步骤")
-                    Spacer()
-                    Image(systemName: "arrow.right")
-                }
-                .font(.system(size: 12.5, weight: .semibold))
-                .padding(.horizontal, 13).frame(height: 36)
-            }
-            .buttonStyle(DeckButtonStyle(tint: provider.accent, active: true))
+    @ViewBuilder
+    private var detail: some View {
+        if codex {
+            TokenTrend(week: TokenWeek(stale ? nil : quota, now: model.now),
+                       message: windows.isEmpty ? nil : quota?.message, wide: wide)
+        } else {
+            context
         }
     }
 
@@ -167,7 +186,7 @@ private struct QuotaCard: View {
         let low = value <= 10
         let color = low ? Ink.red : provider.accent
         let dense = windows.count == 3
-        let diameter: CGFloat = dense ? 26 : 32
+        let diameter: CGFloat = wide ? (dense ? 34 : 42) : (dense ? 26 : 32)
         return HStack(spacing: 11) {
             ZStack {
                 Circle().stroke(.white.opacity(0.13), lineWidth: 4)
@@ -191,18 +210,18 @@ private struct QuotaCard: View {
                 .monospacedDigit().fixedSize()
         }
         .lineLimit(1).minimumScaleFactor(0.8)
-        .frame(height: dense ? 38 : 48)
+        .frame(height: wide ? (dense ? 51 : 63) : (dense ? 38 : 48))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(window.title)，剩余 \(Int(value.rounded()))%，\(countdown(window.resetsAt))")
         .help(window.title + " · " + (window.resetsAt?.formatted(date: .abbreviated, time: .shortened) ?? "重置时间未知"))
     }
 
     private var context: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: wide ? 14 : 7) {
             HStack {
                 Text("当前上下文 Token").foregroundStyle(Ink.muted)
                 Spacer()
-                TokenValue(count: stale ? nil : quota?.sessionTokens)
+                TokenValue(count: stale ? nil : quota?.sessionTokens, size: wide ? 29 : 17)
             }
             HStack {
                 Label("终端状态栏", systemImage: "terminal")
@@ -216,5 +235,134 @@ private struct QuotaCard: View {
         .font(.system(size: 11.5))
         .foregroundStyle(Ink.muted)
         .help("Claude Code 状态栏中的上下文用量与订阅额度分别统计。")
+    }
+}
+
+private struct LargeRing: View {
+    let value: Double?
+    let tint: Color
+    let title: String
+    let detail: String
+
+    var body: some View {
+        let color = (value ?? 100) <= 10 ? Ink.red : tint
+        VStack(spacing: 14) {
+            ZStack {
+                Circle().stroke(.white.opacity(0.105), style: StrokeStyle(lineWidth: 10, dash: value == nil ? [4, 5] : []))
+                if let value, value > 0 {
+                    Circle().trim(from: 0, to: value / 100)
+                        .stroke(color, style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
+                VStack(spacing: 2) {
+                    Text(value.map(UsageAgent.percent) ?? "—")
+                        .font(.system(size: 29, weight: .bold, design: .rounded))
+                        .lineLimit(1).minimumScaleFactor(0.65).frame(maxWidth: 100)
+                        .foregroundStyle(value == nil ? Ink.muted : color)
+                    Text(title).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Ink.muted)
+                }
+            }.frame(width: 118, height: 118)
+            if !detail.isEmpty {
+                Text(detail).font(.system(size: 11.5, weight: .medium)).lineLimit(2)
+                    .multilineTextAlignment(.center).foregroundStyle(Ink.muted)
+            }
+        }.accessibilityElement(children: .combine)
+    }
+}
+
+struct AgentGlyph: View {
+    let agent: UsageAgent
+    var size: CGFloat = 30
+
+    var body: some View {
+        switch agent {
+        case .builtin(let provider): ProviderGlyph(provider: provider, size: size)
+        case .custom:
+            Text(String(agent.name.prefix(1)).uppercased()).font(.system(size: size * 0.54, weight: .bold))
+                .foregroundStyle(Ink.purple).frame(width: size, height: size)
+                .background(Ink.purple.opacity(0.13), in: RoundedRectangle(cornerRadius: size * 0.3))
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+private struct CustomCard: View {
+    @ObservedObject var model: DashboardModel
+    let state: DeckState
+    let agent: CustomUsageAgent
+    let wide: Bool
+
+    private var manual: Bool { agent.fileURL == nil }
+    private var readout: CustomUsageSnapshot? { model.customSnapshots[agent.id]?.valid(at: model.now) }
+    private var value: Double? { model.remaining(.custom(agent)) }
+    private var detail: String {
+        if manual { return wide ? "" : "手动录入" }
+        if let message = readout?.message { return message }
+        if let reset = readout?.resetsAt { return "重置时间 " + DeckClock.stamp(reset, now: model.now) }
+        if let updated = readout?.updatedAt { return "文件更新于 " + DeckClock.stamp(updated, now: model.now) }
+        return "正在读取本地文件…"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                AgentGlyph(agent: .custom(agent))
+                Text(agent.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                    .truncationMode(.tail).help(agent.name)
+                Spacer(minLength: 2)
+                if !wide || !manual {
+                    Button { AgentEditor.edit(agent, model: model, state: state) } label: {
+                        Label("编辑", systemImage: "pencil").padding(.horizontal, 8).frame(height: 26)
+                    }.buttonStyle(DeckButtonStyle(tint: Ink.purple, active: true)).fixedSize()
+                }
+            }.frame(height: 30)
+            if wide {
+                HStack(spacing: 20) {
+                    LargeRing(value: value, tint: Ink.purple, title: "剩余额度", detail: detail).frame(width: 226)
+                    Rectangle().fill(Ink.rule).frame(width: 1)
+                    VStack(alignment: .leading, spacing: 14) {
+                        Label(manual ? "手动录入" : "本地 JSON", systemImage: manual ? "pencil.line" : "doc.text")
+                            .font(.system(size: 14, weight: .semibold))
+                        if manual {
+                            Text("额度变化后，请在这里更新剩余百分比。")
+                                .foregroundStyle(Ink.muted).lineSpacing(3)
+                            Button { AgentEditor.edit(agent, model: model, state: state) } label: {
+                                Label("更新剩余额度", systemImage: "slider.horizontal.3")
+                                    .padding(.horizontal, 10).frame(height: 30)
+                            }.buttonStyle(DeckButtonStyle(tint: Ink.purple, active: true))
+                        } else {
+                            fileDetails
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(height: 174).padding(.top, 18)
+            } else {
+                Spacer()
+                if manual {
+                    LargeRing(value: value, tint: Ink.purple, title: "剩余额度", detail: detail)
+                        .frame(maxWidth: .infinity)
+                } else {
+                    HStack(spacing: 9) {
+                        Text("剩余额度").fontWeight(.medium)
+                        Spacer()
+                        Text(value.map(UsageAgent.percent) ?? "—")
+                            .font(.system(size: 22, weight: .bold, design: .rounded))
+                            .foregroundStyle((value ?? 100) <= 10 ? Ink.red : Ink.purple)
+                    }
+                    Text(detail).lineLimit(2).foregroundStyle(readout?.message == nil ? Ink.muted : Ink.amber)
+                        .padding(.top, 5)
+                    Rectangle().fill(Ink.rule).frame(height: 1).padding(.vertical, 14)
+                    fileDetails
+                }
+                Spacer()
+            }
+        }.padding(wide ? 20 : 14).frame(width: wide ? 568 : 278, height: 278).card(tint: Ink.purple)
+    }
+
+    private var fileDetails: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text(agent.fileURL?.lastPathComponent ?? "本地 JSON").lineLimit(1).truncationMode(.middle)
+            HStack { Text("今日 Token"); Spacer(); TokenValue(count: readout?.todayTokens) }
+            HStack { Text("近 7 日合计"); Spacer(); TokenValue(count: readout?.weekTokens) }
+        }.foregroundStyle(Ink.muted)
     }
 }

@@ -8,6 +8,7 @@ struct InboxItem: Identifiable, Equatable {
     let date: Date
     var isRead: Bool
     let isSession: Bool
+    var planDate: Date? = nil
 }
 
 struct PendingAlert: Identifiable, Equatable {
@@ -31,6 +32,7 @@ final class InboxModel: ObservableObject {
     private(set) var timerDeadline: Date?
     private var authorization: Task<Void, Never>?
     private var seen: [String] = []
+    private var activePlans: Set<String> = []
     private var stopped = false
 
     // App countdown IDs survive toggles. Each system registration gets a fresh
@@ -43,6 +45,7 @@ final class InboxModel: ObservableObject {
         var pending: [PendingAlert]
         var systemEnabled: Bool
         var status: String
+        var activePlans: Set<String>
         var deferred: Set<String> = []
     }
     private var saved: RealInbox?
@@ -75,7 +78,9 @@ final class InboxModel: ObservableObject {
         timer = nil
         timerDeadline = nil
         if demo {
-            saved = RealInbox(items: items, pending: pending, systemEnabled: systemEnabled, status: status)
+            saved = RealInbox(items: items, pending: pending, systemEnabled: systemEnabled, status: status,
+                              activePlans: activePlans)
+            activePlans = []
             let time = now()
             items = [
                 InboxItem(id: "sample-a", title: "Codex", detail: "待处理", date: time.addingTimeInterval(-90),
@@ -97,6 +102,7 @@ final class InboxModel: ObservableObject {
             pending = real.pending
             systemEnabled = real.systemEnabled
             status = real.status
+            activePlans = real.activePlans
             saved = nil
             reconcile()
             for alert in pending where real.deferred.contains(alert.id) { schedule(alert) }
@@ -118,6 +124,7 @@ final class InboxModel: ObservableObject {
         items = []
         pending = []
         seen = []
+        activePlans = []
         status = ""
     }
 
@@ -134,6 +141,24 @@ final class InboxModel: ObservableObject {
         var rows = items
         rows.insert(item, at: rows.firstIndex(where: { $0.date <= item.date }) ?? rows.endIndex)
         items = Array(rows.prefix(100))
+    }
+
+    /// Active reminders follow occurrences. Refreshing a title keeps its read state.
+    /// Closing a row suppresses it until the occurrence ends or is rescheduled.
+    func syncPlanAlerts(_ alerts: [InboxItem], demo: Bool) {
+        guard !stopped, demo == isDemo else { return }
+        let incoming = Dictionary(alerts.map { ($0.id, $0) }, uniquingKeysWith: { left, _ in left })
+        var rows = items.compactMap { existing -> InboxItem? in
+            guard existing.planDate != nil else { return existing }
+            guard var fresh = incoming[existing.id] else { return nil }
+            fresh.isRead = existing.isRead
+            return fresh
+        }
+        rows.append(contentsOf: incoming.values.filter { !activePlans.contains($0.id) })
+        activePlans = Set(incoming.keys)
+        rows.sort { $0.date == $1.date ? $0.id < $1.id : $0.date > $1.date }
+        let next = Array(rows.prefix(100))
+        if next != items { items = next }
     }
 
     func markRead(_ id: String) {

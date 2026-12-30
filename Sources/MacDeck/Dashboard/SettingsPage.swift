@@ -36,48 +36,117 @@ struct SettingsPage: View {
             .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private var sources: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(model.isDemo ? "模拟数据" : "接入状态").font(.system(size: 14, weight: .semibold))
-                Rectangle().fill(Ink.rule).frame(height: 1).padding(.vertical, 5)
-                option("Codex 账号查询", $model.sources.codex, quotaStatus(.codex))
-                option("Claude 状态栏", $model.sources.claude, quotaStatus(.claude))
-                option("接收会话事件", $model.sources.sessions, sessionStatus)
-                option("系统监控", $model.sources.monitor, model.isDemo ? "模拟采样" : model.sources.monitor ? "进入系统页时采样" : "已关闭")
-            }
-            .padding(.horizontal, 15)
-            .frame(width: 210, height: 236)
-            .card()
+    private var management: AgentPages {
+        AgentPages(model.usageAgents, index: state.usageSettingsPage, size: 3)
+    }
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("本机接入").font(.system(size: 14, weight: .semibold))
-                Text(instructions)
-                    .foregroundStyle(Ink.muted).lineSpacing(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                ForEach(AIProvider.allCases, id: \.self) { p in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 5) {
-                            ProviderGlyph(provider: p, size: 23)
-                            Text(p.title).fontWeight(.semibold)
-                            Spacer(minLength: 1)
-                            command(p, false)
-                            command(p, true)
+    @ViewBuilder private var sources: some View {
+        if state.addingAgent && !model.isDemo {
+            AgentChoices(model: model, state: state)
+        } else {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 4) {
+                        Text(model.isDemo ? "演示智能体" : "智能体")
+                            .font(.system(size: 14, weight: .semibold))
+                        if management.count > 1 {
+                            AgentPager(page: management) {
+                                state.selectUsageSettingsPage($0, count: management.count)
+                            }
                         }
-                        Text(hookStatus(p)).font(.system(size: 11)).monospacedDigit()
-                            .foregroundStyle(model.lastSessionEventAt[p] != nil ? p.accent : Ink.muted)
-                            .padding(.leading, 28)
+                        Spacer(minLength: 0)
+                        if !model.isDemo {
+                            Button {
+                                state.forInteraction()
+                                state.addingAgent = true
+                            } label: {
+                                Label("添加智能体", systemImage: "plus")
+                                    .padding(.horizontal, 8).frame(height: 28)
+                            }.buttonStyle(DeckButtonStyle(tint: Ink.mint, active: true))
+                        }
+                    }.frame(height: 30)
+                    Rectangle().fill(Ink.rule).frame(height: 1).padding(.vertical, 6)
+                    VStack(spacing: 0) {
+                        if management.items.isEmpty {
+                            VStack(spacing: 8) {
+                                Image(systemName: "chart.pie").font(.system(size: 21)).foregroundStyle(Ink.mint)
+                                Text("还没有智能体").font(.system(size: 13, weight: .medium))
+                                Text("添加后即可在用量页查看额度").foregroundStyle(Ink.muted)
+                            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                        ForEach(management.items) { agent in row(agent) }
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    Rectangle().fill(Ink.rule).frame(height: 1).padding(.top, 5)
+                    HStack(spacing: 12) {
+                        option("接收会话", $model.sources.sessions, sessionStatus)
+                        option("系统监控", $model.sources.monitor, model.isDemo ? "模拟采样" : model.sources.monitor ? "按需采样" : "已关闭")
                     }
                 }
-                Rectangle().fill(Ink.rule).frame(height: 1)
-                Text(model.isDemo ? "演示中无法复制命令。退出演示后即可配置真实数据源。" :
-                     "在终端运行命令并确认，再重启工具。Codex 需在 /hooks 中信任钩子。关闭开关仅停止接收，卸载请运行移除命令。")
-                    .font(.system(size: 11.5)).lineSpacing(2).foregroundStyle(Ink.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 13).padding(.vertical, 9)
+                .frame(width: 281, height: 236)
+                .card()
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("会话与状态栏").font(.system(size: 14, weight: .semibold))
+                    Text(instructions)
+                        .font(.system(size: 11.5)).foregroundStyle(Ink.muted).lineSpacing(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    ForEach(AIProvider.allCases, id: \.self) { p in
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 4) {
+                                ProviderGlyph(provider: p, size: 21)
+                                Text(p.title).fontWeight(.semibold)
+                                Spacer(minLength: 1)
+                                command(p, false)
+                                command(p, true)
+                            }
+                            Text(hookStatus(p)).font(.system(size: 11)).monospacedDigit()
+                                .foregroundStyle(model.lastSessionEventAt[p] != nil ? p.accent : Ink.muted)
+                                .padding(.leading, 25)
+                        }
+                    }
+                    Rectangle().fill(Ink.rule).frame(height: 1)
+                    Text(model.isDemo ? "演示中无法复制命令。退出演示后即可配置真实数据源。" :
+                         "在终端执行并确认，重启工具后在 Codex 的\n/hooks 中信任钩子。停止接收不会卸载钩子。")
+                        .font(.system(size: 11)).lineSpacing(2).foregroundStyle(Ink.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 12)
+                .frame(width: 275, height: 236, alignment: .leading)
+                .card(tint: Ink.blue)
             }
-            .padding(.horizontal, 15).padding(.top, 12)
-            .frame(width: 346, height: 236, alignment: .topLeading)
-            .card(tint: Ink.blue)
+        }
+    }
+
+    private func row(_ agent: UsageAgent) -> some View {
+        HStack(spacing: 7) {
+            AgentGlyph(agent: agent, size: 25)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(agent.name).font(.system(size: 12.5, weight: .semibold)).lineLimit(1).help(agent.name)
+                Text(status(agent)).font(.system(size: 10.5)).foregroundStyle(Ink.muted)
+                    .lineLimit(1).minimumScaleFactor(0.85).help(status(agent))
+            }
+            Spacer(minLength: 1)
+            if !model.isDemo {
+                if case .custom(let item) = agent {
+                    GlyphButton(icon: "pencil", title: "编辑「" + agent.name + "」") {
+                        AgentEditor.edit(item, model: model, state: state)
+                    }
+                }
+                GlyphButton(icon: "minus.circle", title: "移除「" + agent.name + "」") {
+                    AgentEditor.remove(agent, model: model, state: state)
+                }
+            }
+        }.frame(height: 42)
+    }
+
+    private func status(_ agent: UsageAgent) -> String {
+        switch agent {
+        case .builtin(let p): return quotaStatus(p)
+        case .custom(let item):
+            if let message = model.customSnapshots[item.id]?.valid(at: model.now).message { return message }
+            let label = item.fileURL == nil ? "手动录入" : "本地 JSON"
+            return label + (model.remaining(agent).map { " · 剩余 " + UsageAgent.percent($0) } ?? " · 读取中")
         }
     }
 
@@ -85,7 +154,7 @@ struct SettingsPage: View {
         if let issue = model.quotas[.codex]?.issue, issue != .partial && issue != .waiting {
             return issue.guidance + "\n下方安装命令用于会话和 Claude 状态栏。"
         }
-        return "Codex 查额度只需开启账号查询。会话提醒需安装 Hooks，Claude 安装命令也会接入状态栏。"
+        return "添加 Codex 后自动查询额度。会话需安装钩子，Claude 命令也会接入状态栏。"
     }
 
     private func quotaStatus(_ provider: AIProvider) -> String {
@@ -132,7 +201,7 @@ struct SettingsPage: View {
     private func command(_ p: AIProvider, _ remove: Bool) -> some View {
         let label = remove ? "复制移除命令" : "复制安装命令"
         return Button { model.copySetup(p, remove: remove) } label: {
-            Text(label).font(.system(size: 11, weight: .medium))
+            Text(remove ? "复制移除" : "复制安装").font(.system(size: 11, weight: .medium))
                 .padding(.horizontal, 7).frame(height: 28)
         }
         .buttonStyle(DeckButtonStyle(tint: remove ? Ink.muted : p.accent, active: true))

@@ -21,7 +21,7 @@ struct BannerControl: View {
 struct InboxStatus: View {
     @ObservedObject var inbox: InboxModel
     var body: some View {
-        let fallback = inbox.isDemo ? "模拟通知，不发送系统横幅" : "仅收录 MacDeck 会话变化和计时提醒"
+        let fallback = inbox.isDemo ? "模拟通知，不发送系统横幅" : "仅收录会话变化、日程提醒和计时提醒"
         let text = inbox.status.isEmpty ? fallback : inbox.status
         Label(text, systemImage: inbox.systemEnabled ? "bell.badge" : "info.circle")
             .lineLimit(1).minimumScaleFactor(0.85).help(text)
@@ -48,13 +48,13 @@ struct InboxPage: View {
                         .disabled(inbox.unreadCount == 0)
                     GlyphButton(icon: "trash", title: "清除已读通知") { inbox.clearRead() }
                         .disabled(!inbox.items.contains(where: \.isRead))
-                    TodayPager(page: $page, last: last)
+                    PageStepper(page: $page, last: last)
                 }.frame(height: 28)
                 if items.isEmpty {
                     VStack(spacing: 10) {
                         Image(systemName: "bell").font(.system(size: 24)).foregroundStyle(Ink.blue)
                         Text(unreadOnly ? "没有未读通知" : "暂无通知").font(.system(size: 14, weight: .semibold))
-                        Text("仅显示 MacDeck 会话变化和计时提醒。")
+                        Text("会话变化、日程和计时提醒会显示在这里。")
                             .foregroundStyle(Ink.muted).font(.system(size: 11.5))
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
@@ -82,7 +82,10 @@ struct InboxPage: View {
 
     private func row(_ item: InboxItem) -> some View {
         HStack(spacing: 2) {
-            Button { inbox.markRead(item.id) } label: {
+            Button {
+                inbox.markRead(item.id)
+                if let date = item.planDate { openPlan(date) }
+            } label: {
                 HStack(spacing: 7) {
                     Circle().fill(item.isRead ? Ink.rule : Ink.amber).frame(width: 6, height: 6)
                     VStack(alignment: .leading, spacing: 3) {
@@ -97,8 +100,13 @@ struct InboxPage: View {
             }
             .buttonStyle(DeckButtonStyle(tint: Ink.blue))
             .accessibilityLabel((item.isRead ? "已读，" : "未读，") + item.title + "，" + item.detail)
-            .help(item.isRead ? "已读" : "标为已读")
-            if item.isSession {
+            .help(item.planDate != nil ? "查看这一天的日程" : item.isRead ? "已读" : "标为已读")
+            if let date = item.planDate {
+                GlyphButton(icon: "calendar", title: "标为已读并查看日程") {
+                    inbox.markRead(item.id)
+                    openPlan(date)
+                }
+            } else if item.isSession {
                 GlyphButton(icon: "arrow.up.right", title: "标为已读并查看会话") {
                     inbox.markRead(item.id)
                     state.page = .sessions
@@ -107,6 +115,11 @@ struct InboxPage: View {
             GlyphButton(icon: "xmark", title: "移除此通知") { inbox.remove(item.id) }
         }.frame(height: 46)
             .overlay(alignment: .top) { Rectangle().fill(Ink.rule).frame(height: 0.75) }
+    }
+
+    private func openPlan(_ date: Date) {
+        state.plannerDate = AgendaDisplay.calendar.startOfDay(for: date)
+        SettingsRoute.planner(.events).open(state)
     }
 
     private var reminders: some View {
@@ -128,14 +141,14 @@ struct InboxPage: View {
             HStack {
                 Text("待发 \(inbox.pending.count)").font(.system(size: 12, weight: .medium))
                 Spacer(minLength: 1)
-                TodayPager(page: $timerPage, last: last)
+                PageStepper(page: $timerPage, last: last)
             }.frame(height: 26)
             if inbox.pending.isEmpty {
                 Text("暂无待发提醒").foregroundStyle(Ink.muted)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ReminderTimes(pending: Array(inbox.pending.dropFirst(min(last, timerPage) * 3).prefix(3)),
-                              active: state.expanded && state.page == .today && state.todaySection == .notifications,
+                              active: state.expanded && state.page == .notifications,
                               cancel: inbox.cancel)
             }
         }.padding(.horizontal, 14).padding(.vertical, 12)

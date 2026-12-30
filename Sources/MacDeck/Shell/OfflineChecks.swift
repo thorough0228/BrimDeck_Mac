@@ -26,7 +26,8 @@ enum OfflineChecks {
         }
 
         try write(DetailSurface(model: model, state: state, size: DeckLayout.dashboard), name: "offline")
-        for page in [DeckPage.settings, .sessions, .music, .transfer, .today] {
+        try checkPlanFields()
+        for page in DeckPage.allCases where page != .usage && page != .devices {
             state.page = page
             try write(DetailSurface(model: model, state: state, size: DeckLayout.dashboard),
                       name: "offline-" + page.rawValue)
@@ -40,24 +41,24 @@ enum OfflineChecks {
             state.settingsSection = .sources
         }
         try writeSettings(prefix: "offline-")
-        func writeTodaySections(prefix: String) throws {
-            state.page = .today
-            for (section, name) in [(TodaySection.weather, "weather"), (.notifications, "notifications")] {
-                state.todaySection = section
+        func writePlanner(prefix: String) throws {
+            state.page = .planner
+            for (section, name) in [(PlannerSection.todos, "planner-todos"), (.note, "planner-note")] {
+                state.plannerSection = section
                 try write(DetailSurface(model: model, state: state, size: DeckLayout.dashboard), name: prefix + name)
             }
-            state.todaySection = .calendar
+            state.plannerSection = .events
         }
-        try writeTodaySections(prefix: "offline-")
+        try writePlanner(prefix: "offline-")
         guard !model.agenda.connected, !model.agenda.isLoading, model.agenda.events.isEmpty,
+              !model.planner.isDemo, model.planner.events.isEmpty, model.planner.todos.isEmpty,
               model.weather.report == nil, !model.weather.isLoading, !model.inbox.systemEnabled else {
             throw CheckFailure("Unexpected live Today services")
         }
         let unstarted = DashboardModel()
         let devices = DeckState()
         devices.expanded = true
-        devices.page = .system
-        devices.systemSection = .devices
+        devices.page = .devices
         try write(DetailSurface(model: unstarted, state: devices, size: DeckLayout.dashboard), name: "offline-devices")
         guard !unstarted.power.isDemo, !unstarted.power.isLoading, unstarted.power.devices.isEmpty,
               unstarted.power.updatedAt == nil else { throw CheckFailure("Device preview unexpectedly refreshed") }
@@ -69,15 +70,34 @@ enum OfflineChecks {
             try write(DetailSurface(model: model, state: state, size: DeckLayout.dashboard), name: page.rawValue)
         }
         guard model.agenda.isDemo, !model.agenda.events.isEmpty, model.weather.isDemo, model.weather.report != nil,
-              model.inbox.isDemo, !model.inbox.items.isEmpty else { throw CheckFailure("Missing Today fixtures") }
+              model.planner.isDemo, !model.planner.events.isEmpty, !model.planner.todos.isEmpty,
+              model.inbox.isDemo, !model.inbox.items.isEmpty else { throw CheckFailure("Missing planner, weather or inbox fixtures") }
         try writeSettings(prefix: "settings-")
-        try writeTodaySections(prefix: "today-")
+        try writePlanner(prefix: "")
+        for page in [DeckPage.devices, .weather, .notifications, .settings] {
+            state.hoveredPage = page
+            let name = page == .devices ? "navigation-hover" : "navigation-hover-" + page.rawValue
+            try write(DetailSurface(model: model, state: state, size: DeckLayout.dashboard), name: name)
+        }
+        state.hoveredPage = nil
+        // Isolate the alert preview from both the regular demo and the real account.
+        do {
+            let alerts = DashboardModel()
+            alerts.isDemo = true
+            alerts.planner.start(inbox: alerts.inbox, demo: true)
+            defer { alerts.planner.stop(); alerts.inbox.stop() }
+            guard alerts.inbox.isDemo, !alerts.inbox.systemEnabled, alerts.planner.isDemo,
+                  alerts.inbox.items.prefix(4).contains(where: { $0.planDate != nil }) else {
+                throw CheckFailure("Missing visible synthetic planner reminder")
+            }
+            state.page = .notifications
+            try write(DetailSurface(model: alerts, state: state, size: DeckLayout.dashboard),
+                      name: "notifications-planner")
+        }
         guard model.power.isDemo, !model.power.devices.isEmpty else { throw CheckFailure("Missing device demo") }
         state.page = .system
         state.systemSection = .details
         try write(DetailSurface(model: model, state: state, size: DeckLayout.dashboard), name: "system-details")
-        state.systemSection = .devices
-        try write(DetailSurface(model: model, state: state, size: DeckLayout.dashboard), name: "system-devices")
         state.systemSection = .overview
         state.page = .transfer
         model.transfer.section = .files
@@ -91,6 +111,9 @@ enum OfflineChecks {
             right: CGRect(x: 852, y: 944, width: 660, height: 38), style: .automatic)
         try write(CompactSurface(model: model, layout: capsule), name: "compact")
         try write(CompactSurface(model: model, layout: notch), name: "notch")
+        try usagePreviews(capsule: capsule) { view, name in
+            try write(view, name: name)
+        }
         model.showPartialPreview()
         state.page = .usage
         try write(DetailSurface(model: model, state: state, size: DeckLayout.dashboard), name: "partial")
@@ -104,6 +127,58 @@ enum OfflineChecks {
         print("PASS: offline PNG previews in \(directory.path)")
     }
 
+    /// Use normal production views with an isolated model that cannot start any services.
+    private static func usagePreviews(capsule: DeckLayout, write: (AnyView, String) throws -> Void) throws {
+        let model = DashboardModel()
+        let state = DeckState()
+        state.expanded = true
+        func detail(_ name: String) throws {
+            guard model.isUsagePreview, !model.isDemo else { throw CheckFailure("Usage fixture not isolated") }
+            try write(AnyView(DetailSurface(model: model, state: state, size: DeckLayout.dashboard)), name)
+        }
+        func compact(_ name: String) throws {
+            try write(AnyView(CompactSurface(model: model, layout: capsule)), name)
+        }
+        model.showUsagePreview(.empty)
+        try detail("usage-empty")
+        try compact("compact-empty")
+        model.showUsagePreview(.codex)
+        try detail("usage-codex")
+        try compact("compact-single")
+        model.showUsagePreview(.claude)
+        try detail("usage-claude")
+        model.showUsagePreview(.multiple)
+        try detail("usage-multiple")
+        state.selectUsagePage(1, count: AgentPages(model.usageAgents, index: 0).count)
+        try detail("usage-custom")
+        state.page = .settings
+        state.settingsSection = .sources
+        try detail("usage-manage")
+        state.pinned = true
+        state.addingAgent = true
+        try detail("usage-add")
+        model.showUsagePreview(.empty)
+        try detail("usage-add-first")
+        model.showUsagePreview(.multiple)
+        state.addingAgent = false
+        let another = CustomUsageAgent(name: "Orbit", remainingPercent: 32)
+        guard model.saveCustom(another, replacing: nil) == nil else { throw CheckFailure("Extra manager fixture") }
+        state.selectUsageSettingsPage(1, count: AgentPages(model.usageAgents, index: 1, size: 3).count)
+        try detail("usage-manage-next")
+        model.removeAgent(.custom(another))
+        model.removeAgent(.builtin(.claude))
+        state.page = .usage
+        state.pinned = false
+        state.reconcileUsagePages(model.usageAgents)
+        try detail("usage-mixed")
+        model.removeAgent(.builtin(.codex))
+        try compact("compact-custom")
+        model.showUsagePreview(.json)
+        guard model.usageAgents.count == 1, let fileAgent = model.usageAgents.first,
+              model.remaining(fileAgent) != nil else { throw CheckFailure("Missing synthetic JSON usage") }
+        try detail("usage-json")
+    }
+
     static func todaySmoke() throws {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
@@ -114,56 +189,59 @@ enum OfflineChecks {
         let model = DashboardModel()
         model.isDemo = true
         let agenda = model.agenda, inbox = model.inbox
-        guard agenda.isDemo, model.weather.isDemo, inbox.isDemo else { throw CheckFailure("Today demo unavailable") }
-        // All three services must already be in demo before start() and remain isolated through stop().
+        guard agenda.isDemo, model.planner.isDemo, model.weather.isDemo, inbox.isDemo else {
+            throw CheckFailure("Planner demo unavailable")
+        }
+        // All services must already be in demo before start() and remain isolated through stop().
         model.start()
         let inside = CGPoint(x: layout.detailRect.midX, y: layout.detailRect.midY)
         let window = IslandWindow(model: model, layout: layout, interactive: false, pointer: { (inside, false) })
         window.visibilityChanged = { [weak window] in model.setVisible(window?.state.expanded == true) }
         defer { window.stop(); model.stop() }
-        func observe(_ section: TodaySection?, for seconds: TimeInterval) throws {
+        func observe(_ page: DeckPage?, for seconds: TimeInterval) throws {
             let end = Date().addingTimeInterval(seconds)
             repeat {
                 RunLoop.main.run(until: min(end, Date().addingTimeInterval(0.025)))
                 guard window.isVisible, window.isIgnoringMouse, !window.isKey, !window.acceptsKeyboard,
                       app.isActive == activeBefore, model.isDemo, agenda.isDemo, !agenda.isLoading,
-                      model.weather.isDemo, inbox.isDemo else {
-                    throw CheckFailure("Today demo lost isolation or took focus")
+                      model.planner.isDemo, model.weather.isDemo, inbox.isDemo else {
+                    throw CheckFailure("Page demo lost isolation or took focus")
                 }
             } while Date() < end
-            if let section {
+            if let page {
                 guard window.showingDetail, window.state.expanded, window.frame == layout.detailRect,
-                      window.state.page == .today, window.state.todaySection == section else {
-                    throw CheckFailure("Today did not show \(section)")
+                      window.state.page == page else {
+                    throw CheckFailure("Did not show \(page)")
                 }
             } else if window.state.expanded || window.showingDetail || window.frame != layout.compactRect {
                 throw CheckFailure("Today did not collapse")
             }
         }
         window.configure(layout, hover: false, passThrough: true, hidden: false)
-        window.expand(pinned: false, page: .today)
-        try observe(.calendar, for: 0.4)
+        window.expand(pinned: false, page: .planner)
+        try observe(.planner, for: 0.4)
         let calendar = Calendar(identifier: .gregorian)
-        let today = agenda.selectedDate
+        let today = window.state.plannerDate
         guard !agenda.events(on: today).isEmpty, let month = calendar.dateInterval(of: .month, for: today),
               let nextDay = calendar.date(byAdding: .day, value: 1, to: month.start) else {
             throw CheckFailure("Missing demo agenda")
         }
         let otherDay = month.start == today ? nextDay : month.start
-        agenda.select(otherDay)
-        try observe(.calendar, for: 0.12)
-        guard agenda.selectedDate == otherDay else { throw CheckFailure("Agenda date selection") }
-        agenda.moveMonth(1)
-        try observe(.calendar, for: 0.18)
-        guard calendar.isDate(agenda.selectedDate, equalTo: month.end, toGranularity: .month) else {
-            throw CheckFailure("Agenda month navigation")
+        window.state.plannerDate = otherDay
+        try observe(.planner, for: 0.12)
+        guard window.state.plannerDate == otherDay else { throw CheckFailure("Planner date selection") }
+        window.state.plannerDate = month.end
+        try observe(.planner, for: 0.18)
+        guard !agenda.events(in: month.end).isEmpty, agenda.events(in: today).isEmpty else {
+            throw CheckFailure("Planner month navigation")
         }
-        agenda.goToday()
-        guard agenda.selectedDate == today else { throw CheckFailure("Agenda return to today") }
-        window.state.todaySection = .weather
+        window.state.plannerDate = today
+        try observe(.planner, for: 0.12)
+        guard !agenda.events(on: today).isEmpty else { throw CheckFailure("Planner return to today") }
+        window.expand(pinned: false, page: .weather)
         try observe(.weather, for: 0.3)
         guard model.weather.report?.days.count == 5 else { throw CheckFailure("Missing demo forecast") }
-        window.state.todaySection = .notifications
+        window.expand(pinned: false, page: .notifications)
         try observe(.notifications, for: 0.3)
         let before = inbox.unreadCount
         guard let item = inbox.items.first(where: { !$0.isRead }) else { throw CheckFailure("Missing unread demo item") }
@@ -174,7 +252,7 @@ enum OfflineChecks {
         }
         window.collapse()
         try observe(nil, for: 0.3)
-        print("PASS: nonactivating Today preview, calendar navigation, forecast, mark read and collapse")
+        print("PASS: nonactivating planner navigation, independent weather and notifications, mark read and collapse")
     }
 
     static func systemSmoke() throws {
@@ -207,7 +285,7 @@ enum OfflineChecks {
         }
         window.configure(layout, hover: false, passThrough: true, hidden: false)
         window.expand(pinned: false, page: .system)
-        for section in [SystemSection.overview, .details, .devices] {
+        for section in [SystemSection.overview, .details] {
             if section != .overview { window.state.systemSection = section }
             try observe(0.4)
             guard window.showingDetail, window.state.expanded, window.frame == layout.detailRect,
@@ -216,6 +294,10 @@ enum OfflineChecks {
                 throw CheckFailure("System demo did not show \(section)")
             }
         }
+        window.expand(pinned: false, page: .devices)
+        try observe(0.4)
+        guard window.showingDetail, window.state.page == .devices, !model.power.devices.isEmpty,
+              window.state.systemSection == .details else { throw CheckFailure("Independent device page") }
         window.collapse()
         try observe(0.3)
         guard !window.state.expanded, !window.showingDetail, window.frame == layout.compactRect else {

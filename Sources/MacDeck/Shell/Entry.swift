@@ -8,16 +8,17 @@ enum MacDeckEntry {
         let arguments = Array(CommandLine.arguments.dropFirst())
         switch arguments.first {
         case "--self-test":
-            let errors = DeckLayout.selfTest() + IntegrationCLI.selfTest() + DashboardModel.selfTest()
+            var errors = DeckLayout.selfTest() + IntegrationCLI.selfTest() + DashboardModel.selfTest()
                 + NativeAudioChecks.selfTest() + MediaModel.selfTest()
                 + NativeTransferChecks.selfTest() + TransferModel.selfTest()
-                + MachineSample.enhancedSelfTest() + DevicePowerModel.selfTest()
+            errors += MachineSample.enhancedSelfTest() + DevicePowerModel.selfTest()
                 + AgendaModel.selfTest() + WeatherModel.selfTest() + InboxModel.selfTest()
+            errors += PlannerModel.selfTest() + PlannerEditor.selfTest()
             if !errors.isEmpty {
                 for error in errors { print("FAIL: \(error)") }
                 exit(1)
             }
-            print("PASS: display geometry, integrations, dashboard, monitoring, device power, native audio, media, transfer, calendar, weather and inbox")
+            print("PASS: display geometry, integrations, dashboard, monitoring, device power, native audio, media, transfer, planner, calendar, weather and inbox")
             return
         case "--system-sample-test":
             guard arguments.count == 1 else { exit(1) }
@@ -27,7 +28,8 @@ enum MacDeckEntry {
             }
             dispatchMain()
         case "--preview", "--smoke-test", "--music-smoke-test", "--transfer-smoke-test", "--system-smoke-test",
-             "--today-smoke-test", "--navigation-smoke-test", "--performance-test":
+             "--today-smoke-test", "--planner-smoke-test", "--hover-smoke-test", "--navigation-smoke-test",
+             "--usage-smoke-test", "--performance-test":
             do {
                 if arguments.first == "--preview" {
                     guard arguments.count == 2 else { throw CheckFailure("--preview requires an output directory") }
@@ -39,12 +41,18 @@ enum MacDeckEntry {
                     try OfflineChecks.withEventLoop { app in try await PerformanceCheck.run(app, seconds: seconds) }
                 } else if arguments.first == "--navigation-smoke-test" {
                     try OfflineChecks.navigationSmoke(waitForClick: arguments.contains("--wait-for-click"))
+                } else if arguments.first == "--hover-smoke-test" {
+                    try OfflineChecks.hoverSmoke()
+                } else if arguments.first == "--usage-smoke-test" {
+                    try OfflineChecks.usageSmoke()
                 } else if arguments.first == "--music-smoke-test" {
                     try OfflineChecks.musicSmoke()
                 } else if arguments.first == "--system-smoke-test" {
                     try OfflineChecks.systemSmoke()
                 } else if arguments.first == "--today-smoke-test" {
                     try OfflineChecks.todaySmoke()
+                } else if arguments.first == "--planner-smoke-test" {
+                    try OfflineChecks.plannerSmoke()
                 } else if arguments.first == "--transfer-smoke-test" {
                     try OfflineChecks.transferSmoke(waitForClick: arguments.contains("--wait-for-click"))
                 } else {

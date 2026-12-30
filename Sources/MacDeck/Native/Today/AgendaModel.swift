@@ -2,7 +2,7 @@ import Combine
 import Foundation
 import EventKit
 
-struct AgendaEvent: Identifiable, Equatable, Sendable {
+struct AgendaEvent: Identifiable, Hashable, Sendable {
     let id: String
     let title: String
     let start: Date
@@ -48,6 +48,7 @@ final class AgendaModel: ObservableObject {
     private var calendar: Calendar
     private var followsToday = true
     private var visible = false
+    private var visibleMonths: [ObjectIdentifier: Date] = [:]
     private var source: (any AgendaSource)?
     private var query: Task<Void, Never>?
     private var epoch = 0
@@ -71,6 +72,26 @@ final class AgendaModel: ObservableObject {
     func events(on day: Date) -> [AgendaEvent] {
         guard let interval = calendar.dateInterval(of: .day, for: day) else { return [] }
         return events.filter { $0.overlaps(interval) }
+    }
+
+    func events(in month: Date) -> [AgendaEvent] {
+        guard let interval = calendar.dateInterval(of: .month, for: month) else { return [] }
+        return events.filter { $0.overlaps(interval) }
+    }
+
+    /// Each display owns its selected date. One reader fetches only the distinct
+    /// months in view, never the intervening months between two displays.
+    func setVisibleMonth(_ date: Date?, for owner: ObjectIdentifier) {
+        let previous = Set(visibleMonths.values)
+        if let date, date.timeIntervalSinceReferenceDate.isFinite,
+           let interval = calendar.dateInterval(of: .month, for: date) {
+            visibleMonths[owner] = interval.start
+        } else {
+            visibleMonths.removeValue(forKey: owner)
+        }
+        guard previous != Set(visibleMonths.values) else { return }
+        if !visibleMonths.isEmpty || isDemo { refresh() }
+        else if connected { cancelQuery() }
     }
 
     func select(_ date: Date) {
@@ -114,9 +135,11 @@ final class AgendaModel: ObservableObject {
     }
 
     func refresh() {
-        guard let month = calendar.dateInterval(of: .month, for: selectedDate) else { return }
+        let dates = visibleMonths.isEmpty ? [selectedDate] : Array(Set(visibleMonths.values)).sorted()
+        let months = dates.compactMap { calendar.dateInterval(of: .month, for: $0) }
+        guard !months.isEmpty else { return }
         if isDemo {
-            events = demoEvents(in: month)
+            events = months.flatMap { demoEvents(in: $0) }
             status = "演示日程"
             return
         }
@@ -127,8 +150,13 @@ final class AgendaModel: ObservableObject {
         status = "正在读取日程"
         query = Task { [weak self] in
             do {
-                try Task.checkCancellation()
-                let rows = try await source.read(month)
+                var rows: [AgendaEvent] = []
+                var seen = Set<AgendaEvent>()
+                for month in months {
+                    try Task.checkCancellation()
+                    let records = try await source.read(month)
+                    rows += records.filter { seen.insert($0).inserted }
+                }
                 guard let self, self.accepts(token) else { return }
                 self.events = rows
                 self.status = rows.isEmpty ? "本月暂无日程" : ""
@@ -183,6 +211,7 @@ final class AgendaModel: ObservableObject {
 
     func stop() {
         setVisible(false)
+        visibleMonths.removeAll()
         setDemo(false)
         disconnect()
     }
@@ -219,14 +248,21 @@ final class AgendaModel: ObservableObject {
 
     private func updateLocalDay() {
         let components = calendar.dateComponents([.year, .month, .day], from: selectedDate)
+        let previous = calendar
         calendar.timeZone = zone()
+        if previous.timeZone != calendar.timeZone {
+            visibleMonths = visibleMonths.mapValues { day in
+                calendar.date(from: previous.dateComponents([.year, .month], from: day)) ?? day
+            }
+        }
         selectedDate = calendar.startOfDay(for: followsToday ? now() : (calendar.date(from: components) ?? now()))
         refresh()
     }
 
     private func demoEvents(in month: DateInterval) -> [AgendaEvent] {
         let today = now()
-        let anchor = month.start <= today && today < month.end ? today : selectedDate
+        let anchor = month.start <= today && today < month.end ? today :
+            (month.start <= selectedDate && selectedDate < month.end ? selectedDate : month.start)
         var rows: [AgendaEvent] = []
         func add(_ id: String, _ title: String, _ day: Date, _ hour: Int, _ minute: Int, _ duration: Int) {
             guard let start = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day),

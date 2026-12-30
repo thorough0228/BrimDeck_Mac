@@ -1,5 +1,21 @@
 import SwiftUI
 
+struct DeviceOverview: View {
+    @ObservedObject var power: DevicePowerModel
+    @ObservedObject var history: SystemHistory
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 9) {
+                PageTitle(page: .devices)
+                Spacer()
+                DeviceReadButton(power: power)
+            }.frame(height: 32)
+            DevicePage(sample: history.samples.last ?? history.battery, power: power)
+        }
+    }
+}
+
 struct DeviceReadButton: View {
     @ObservedObject var power: DevicePowerModel
 

@@ -52,7 +52,7 @@ final class DeckApplication: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func openInboxIfReady() {
         guard pendingInboxOpen, !panels.isEmpty else { return }
         pendingInboxOpen = false
-        toggleSheet(.today, section: .notifications)
+        toggleSheet(.notifications)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -173,14 +173,15 @@ final class DeckApplication: NSObject, NSApplicationDelegate, NSMenuDelegate {
         configure(panel, on: next)
     }
 
-    private func toggleSheet(_ page: DeckPage? = nil, section: TodaySection? = nil, sources: Bool = false) {
+    private func toggleSheet(_ page: DeckPage? = nil, sources: Bool = false) {
         if hidden { hidden = false; configurePanels() }
         if policy == .pointer { followPointer() }
         let index = screens.firstIndex { $0.frame.contains(NSEvent.mouseLocation) } ?? 0
         guard panels.indices.contains(index) else { return }
         let panel = panels[index]
-        if let section, panel.state.todaySection != section { panel.state.todaySection = section }
+        guard !panel.state.showingSheet else { return }
         if sources && panel.state.settingsSection != .sources { panel.state.settingsSection = .sources }
+        if sources && panel.state.addingAgent { panel.state.addingAgent = false }
         if page == nil && panel.state.expanded { panel.collapse() }
         else { panel.expand(pinned: true, page: page) }
     }
@@ -212,15 +213,15 @@ final class DeckApplication: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0"
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "10"
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.2.0"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "12"
         menu.addItem(withTitle: "MacDeck   \(version) (\(build))", action: nil, keyEquivalent: "")
         let hint = shortcutReady ? "展开或收起面板    ⌃⌥D" : "展开或收起面板（⌃⌥D 不可用）"
         menu.addItem(MenuCommand(hint) { [weak self] in self?.toggleSheet() })
         let pages = NSMenuItem(title: "打开页面", action: nil, keyEquivalent: "")
         let destinations = NSMenu()
-        for (index, page) in DeckPage.allCases.enumerated() {
-            destinations.addItem(MenuCommand(page.menuTitle, key: String(index + 1)) { [weak self] in
+        for page in DeckPage.allCases {
+            destinations.addItem(MenuCommand(page.menuTitle, key: page.shortcutDigit) { [weak self] in
                 self?.toggleSheet(page)
             })
         }

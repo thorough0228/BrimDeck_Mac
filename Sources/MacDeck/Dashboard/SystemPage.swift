@@ -7,12 +7,11 @@ struct SystemHint: View {
 
     var body: some View {
         if !demo && !enabled {
-            Label("监控已关闭 · 不采样或读取设备", systemImage: "pause.circle")
+            Label("系统监控已关闭 · 设备电量仍可单独查看", systemImage: "pause.circle")
         } else {
             let hint = switch section {
             case .overview: "内存估算 · 活跃 + 有线 + 压缩　网速 · en* 接口"
             case .details: "容量单位为 GiB，缺失值显示为「—」"
-            case .devices: demo ? "演示期间不读取本机蓝牙设备" : "仅在本机按需读取已连接的蓝牙设备，所有屏幕离开设备页后清除"
             }
             Label(demo ? "模拟数据 · " + hint : hint, systemImage: demo ? "play.rectangle" : "lock")
                 .minimumScaleFactor(0.85)
@@ -23,6 +22,7 @@ struct SystemHint: View {
 @MainActor
 final class SystemHistory: ObservableObject {
     @Published var samples: [MachineSample] = []
+    @Published var battery: MachineSample?
 }
 
 struct SystemSampleCount: View {
@@ -51,7 +51,7 @@ struct SystemPage: View {
             VStack(spacing: 12) {
                 Image(systemName: "waveform.path.ecg").font(.system(size: 27)).foregroundStyle(Ink.mint)
                 Text("系统监控已关闭").font(.system(size: 16, weight: .semibold))
-                Text("开启后仅在查看系统页时采样。蓝牙设备需单独点击读取。").foregroundStyle(Ink.muted)
+                Text("开启后，仅在查看系统监控时采集性能指标。").foregroundStyle(Ink.muted)
                 Button { model.sources.monitor = true } label: {
                     Label("开启系统监控", systemImage: "waveform.path.ecg")
                         .padding(.horizontal, 14).frame(height: 34)
@@ -63,12 +63,9 @@ struct SystemPage: View {
                 HStack(spacing: 4) {
                     tab(.overview, "概览", "chart.xyaxis.line")
                     tab(.details, "详情", "list.bullet.rectangle")
-                    tab(.devices, "设备", "headphones")
                     Spacer(minLength: 4)
-                    if state.systemSection == .devices {
-                        DeviceReadButton(power: model.power)
-                    } else if state.systemSection == .details {
-                        Label("仅在系统页展开时采样", systemImage: "waveform.path")
+                    if state.systemSection == .details {
+                        Label("仅查看系统监控时采样", systemImage: "waveform.path")
                             .foregroundStyle(Ink.muted)
                     } else if let battery = SystemReading.battery(sample) {
                         Label("\(SystemReading.supply(sample)) \(battery)%", systemImage: sample.charging
@@ -89,9 +86,6 @@ struct SystemPage: View {
                     }
                 case .details:
                     SystemDetails(history: readings.samples)
-                case .devices:
-                    DevicePage(sample: readings.samples.last, power: model.power)
-                        .id(model.isDemo)
                 }
             }
         }

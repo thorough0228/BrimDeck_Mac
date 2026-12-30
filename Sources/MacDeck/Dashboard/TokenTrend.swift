@@ -2,6 +2,7 @@ import SwiftUI
 
 struct TokenValue: View {
     let count: Int?
+    var size: CGFloat = 17
 
     private var display: String {
         guard let count else { return "—" }
@@ -13,7 +14,7 @@ struct TokenValue: View {
 
     var body: some View {
         Text(display)
-            .font(.system(size: 17, weight: .semibold, design: .rounded))
+            .font(.system(size: size, weight: .semibold, design: .rounded))
             .lineLimit(1).minimumScaleFactor(0.7)
             .foregroundStyle(count == nil ? Ink.muted : Color.white)
             .accessibilityLabel(count?.formatted() ?? "未提供")
@@ -24,6 +25,8 @@ struct TokenValue: View {
 struct TokenTrend: View {
     let week: TokenWeek
     let message: String?
+    var wide = false
+    private var plotHeight: CGFloat { wide ? 64 : 25 }
     @State private var hovered: Int?
     @State private var selected: Int?
     @FocusState private var focused: Int?
@@ -32,7 +35,7 @@ struct TokenTrend: View {
     private var highlighted: Int? { hovered ?? selected ?? focused }
 
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: wide ? 9 : 4) {
             HStack(spacing: 4) {
                 Text("今日 Token")
                 TokenValue(count: week.today)
@@ -83,13 +86,13 @@ struct TokenTrend: View {
                 if let count = day.count, count > 0 {
                     RoundedRectangle(cornerRadius: 3, style: .continuous)
                         .fill(Ink.mint.opacity(strong ? 1 : 0.62))
-                        .frame(width: 21, height: max(3, 25 * Double(count) / Double(peak)))
+                        .frame(width: wide ? 22 : 21, height: max(3, plotHeight * Double(count) / Double(peak)))
                 } else {
                     Text(day.count == nil ? "—" : "0")
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(day.count == nil ? Ink.muted : Ink.mint)
                 }
-            }.frame(height: 25, alignment: .bottom)
+            }.frame(height: plotHeight, alignment: .bottom)
             Text(index == 6 ? "今" : String(Calendar.current.component(.day, from: day.date)))
                 .font(.system(size: 10.5, weight: .medium)).monospacedDigit()
                 .foregroundStyle(strong ? .white : Ink.muted)

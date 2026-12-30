@@ -38,6 +38,13 @@ app="$stage/MacDeck.app"
 root="$app/Contents"
 mkdir -p "$root/MacOS" "$root/Resources"
 install -m 755 "$product" "$root/MacOS/MacDeck"
+# SwiftPM's linker debug map contains absolute source and object file paths.
+# Strip only the staged copy, before signing, leaving the local product intact.
+/usr/bin/strip -S "$root/MacOS/MacDeck"
+LC_ALL=C /usr/bin/nm -ap "$root/MacOS/MacDeck" | /usr/bin/awk '
+    $2 == "-" && ($5 == "SO" || $5 == "OSO") { found = 1 }
+    END { exit found + 0 }
+' || fail "could not verify removal of the Mach-O debug map"
 install -m 644 Resources/Info.plist "$root/Info.plist"
 install -m 644 Resources/PrivacyInfo.xcprivacy "$root/Resources/PrivacyInfo.xcprivacy"
 swift -module-cache-path "$CLANG_MODULE_CACHE_PATH" scripts/icon.swift "$root/Resources/MacDeck.icns"

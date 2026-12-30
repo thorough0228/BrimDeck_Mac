@@ -2,14 +2,6 @@ import AppKit
 import Combine
 import SwiftUI
 
-struct DataSources: Codable, Equatable {
-    var codex = false
-    var claude = false
-    var sessions = false
-    var monitor = true
-    func enabled(_ p: AIProvider) -> Bool { p == .codex ? codex : claude }
-}
-
 extension AISessionState {
     var title: String {
         switch self {
@@ -38,25 +30,37 @@ final class DashboardModel: ObservableObject {
     let transfer: TransferModel
     let power = DevicePowerModel()
     let agenda: AgendaModel
+    let planner = PlannerModel()
+    let drafts = PlanDrafts()
     let weather: WeatherModel
     let inbox: InboxModel
     private let dashboardPanels = NSHashTable<DeckState>.weakObjects()
-    private var todayVisible = Set<TodaySection>()
+    private var companionPages = Set<DeckPage>()
     private let systemPanels = NSHashTable<DeckState>.weakObjects()
     private var powerVisible = false
+    private var batteryTask: Task<Void, Never>?
     private let musicPanels = NSHashTable<DeckState>.weakObjects()
     private var musicVisible = false
 
     @Published var sources = DataSources() {
         didSet {
-            guard started, oldValue != sources else { return }
+            guard started, !isDemo, oldValue != sources else { return }
             if let data = try? JSONEncoder().encode(sources) {
                 UserDefaults.standard.set(data, forKey: Self.sourceKey)
             }
-            configure()
+            if sources.customAgents != oldValue.customAgents {
+                customStore.configure(sources.customAgents)
+            }
+            if sources.codex != oldValue.codex || sources.claude != oldValue.claude ||
+                sources.sessions != oldValue.sessions || sources.monitor != oldValue.monitor {
+                configure()
+            }
         }
     }
     @Published var isDemo = false {
+        willSet {
+            if newValue != isDemo { drafts.switchMode(planner) }
+        }
         didSet {
             guard isDemo != oldValue else { return }
             transfer.setDemo(isDemo)
@@ -64,12 +68,16 @@ final class DashboardModel: ObservableObject {
             power.setVisible(false)
             powerVisible = false
             power.setDemo(isDemo)
-            configureToday()
+            configureCompanions()
             configure()
             updateMusicVisibility(force: true)
         }
     }
     @Published private(set) var quotas: [AIProvider: AIQuota] = [:]
+    @Published private(set) var customSnapshots: [UUID: CustomUsageSnapshot] = [:]
+    private let customStore = CustomUsageStore()
+    private var customSubscription: AnyCancellable?
+    private(set) var isUsagePreview = false
     @Published private(set) var sessions: [AISession] = []
     @Published private(set) var lastSessionEventAt: [AIProvider: Date] = [:]
     @Published private(set) var refreshing = false
@@ -114,15 +122,21 @@ final class DashboardModel: ObservableObject {
     }
 
     func start() {
-        guard !started else { return }
+        guard !started, !isUsagePreview else { return }
         if !isDemo, let data = UserDefaults.standard.data(forKey: Self.sourceKey),
            let stored = try? JSONDecoder().decode(DataSources.self, from: data) { sources = stored }
         started = true
+        customSubscription = customStore.$snapshots.sink { [weak self] snapshots in
+            guard let self, self.started, !self.isDemo, self.customSnapshots != snapshots else { return }
+            self.customSnapshots = snapshots
+            self.updateClock(dataChanged: true)
+        }
         transfer.setDemo(isDemo)
         transfer.start()
         music.setDemo(isDemo)
         power.setDemo(isDemo)
-        configureToday()
+        configureCompanions()
+        planner.start(inbox: inbox, demo: isDemo)
         updateMusicVisibility(force: true)
         configure()
     }
@@ -154,9 +168,14 @@ final class DashboardModel: ObservableObject {
 
     func stop() {
         started = false
-        updateTodayVisibility()
+        customSubscription = nil
+        customStore.stop()
+        if !customSnapshots.isEmpty { customSnapshots.removeAll() }
+        updateCompanions()
         agenda.stop()
         weather.stop()
+        drafts.flush(planner)
+        planner.stop()
         inbox.stop()
         updateSampling()
         power.stop()
@@ -173,7 +192,7 @@ final class DashboardModel: ObservableObject {
     func setVisible(_ active: Bool) {
         visible = active
         updateClock()
-        updateTodayVisibility()
+        updateCompanions()
         updateMusicVisibility()
         updateSampling()
     }
@@ -181,24 +200,27 @@ final class DashboardModel: ObservableObject {
     func watchDashboard(_ state: DeckState, mounted: Bool) {
         if mounted { dashboardPanels.add(state) }
         else { dashboardPanels.remove(state) }
+        agenda.setVisibleMonth(mounted && state.expanded && state.page == .planner ? state.plannerDate : nil,
+                               for: ObjectIdentifier(state))
         updateClock()
-        updateTodayVisibility()
+        updateCompanions()
     }
 
-    private func configureToday() {
+    private func configureCompanions() {
         agenda.setDemo(isDemo)
         weather.setDemo(isDemo)
         inbox.setDemo(isDemo)
-        updateTodayVisibility(force: true)
+        planner.setDemo(isDemo)
+        updateCompanions(force: true)
     }
 
-    private func updateTodayVisibility(force: Bool = false) {
-        let sections: Set<TodaySection> = started && visible ? Set(dashboardPanels.allObjects.compactMap {
-            $0.expanded && $0.page == .today ? $0.todaySection : nil
+    private func updateCompanions(force: Bool = false) {
+        let sections: Set<DeckPage> = started && visible ? Set(dashboardPanels.allObjects.compactMap {
+            $0.expanded && [.planner, .weather, .notifications].contains($0.page) ? $0.page : nil
         }) : []
-        let changed = sections.symmetricDifference(todayVisible)
-        todayVisible = sections
-        if force || changed.contains(.calendar) { agenda.setVisible(sections.contains(.calendar)) }
+        let changed = sections.symmetricDifference(companionPages)
+        companionPages = sections
+        if force || changed.contains(.planner) { agenda.setVisible(sections.contains(.planner)) }
         if force || changed.contains(.weather) { weather.setVisible(sections.contains(.weather)) }
         if force || changed.contains(.notifications) { inbox.setVisible(sections.contains(.notifications)) }
     }
@@ -233,12 +255,13 @@ final class DashboardModel: ObservableObject {
 
     private func updateSampling() {
         let panels = expandedSystemPanels
-        let devices = panels.contains { $0.systemSection == .devices }
+        let devices = started && visible && systemPanels.allObjects.contains { $0.expanded && $0.page == .devices }
         if powerVisible != devices {
             powerVisible = devices
             power.setVisible(devices)
         }
         let active = !panels.isEmpty && !isDemo
+        updateBattery(needed: devices && !isDemo && !active)
         if active != sampling { sampling = active }
         guard active else {
             samplingEpoch &+= 1
@@ -266,6 +289,34 @@ final class DashboardModel: ObservableObject {
         }
     }
 
+    // Reuse the visible system page's sample. A devices-only window does not
+    // initiate any CPU, disk, GPU or network monitoring.
+    private func updateBattery(needed: Bool) {
+        guard needed else {
+            batteryTask?.cancel()
+            batteryTask = nil
+            if (!powerVisible || isDemo) && systemHistory.battery != nil { systemHistory.battery = nil }
+            return
+        }
+        guard batteryTask == nil else { return }
+        if let previous = history.last { systemHistory.battery = previous }
+        batteryTask = Task { [weak self] in
+            while !Task.isCancelled, self?.powerVisible == true {
+                let sample = await Self.batteryReading()
+                guard !Task.isCancelled, self?.powerVisible == true, self?.isDemo == false else { return }
+                self?.systemHistory.battery = sample
+                do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            }
+        }
+    }
+
+    private nonisolated static func batteryReading() async -> MachineSample {
+        var sample = MachineSample()
+        sample.readBattery()
+        sample.lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        return sample
+    }
+
     private func shouldSample(_ epoch: UInt64) -> Bool {
         epoch == samplingEpoch && !isDemo && !expandedSystemPanels.isEmpty
     }
@@ -285,6 +336,8 @@ final class DashboardModel: ObservableObject {
         defer { updateClock() }
         updateSampling()
         if isDemo {
+            customStore.stop()
+            if !customSnapshots.isEmpty { customSnapshots.removeAll() }
             hub?.onChange = nil
             hub?.configure(codex: false, claude: false, sessions: false)
             hub = nil
@@ -300,6 +353,7 @@ final class DashboardModel: ObservableObject {
             if !history.isEmpty { history.removeAll() }
         }
         guard started else { return }
+        customStore.configure(sources.customAgents)
         if hub == nil {
             hub = IntegrationHub()
             hub?.onChange = { [weak self] in self?.sync() }
@@ -354,9 +408,10 @@ final class DashboardModel: ObservableObject {
         }
     }
 
-    func refresh() {
+    func refresh(codex: Bool = true, files: Bool = true) {
         guard !isDemo, started else { return }
-        hub?.refresh()
+        if codex && sources.codex { hub?.refresh() }
+        if files && sources.customAgents.contains(where: { $0.fileURL != nil }) { customStore.refresh() }
     }
 
     func windows(_ p: AIProvider) -> [AIWindow] {
@@ -368,7 +423,12 @@ final class DashboardModel: ObservableObject {
         return now.timeIntervalSince(quota.updatedAt) >= 900
     }
     var low: Bool {
-        AIProvider.allCases.contains { !stale($0) && windows($0).contains { $0.remainingPercent <= 10 } }
+        usageAgents.contains { agent in
+            if case let .builtin(provider) = agent {
+                return !stale(provider) && windows(provider).contains { $0.remainingPercent <= 10 }
+            }
+            return remaining(agent).map { $0 <= 10 } ?? false
+        }
     }
 
     func openTool(_ p: AIProvider) {
@@ -398,6 +458,36 @@ final class DashboardModel: ObservableObject {
             do { try await Task.sleep(for: .seconds(4)) } catch { return }
             self?.notice = nil
         }
+    }
+
+    // Offline-only page arrangements. These snapshots never start a live source.
+    func showUsagePreview(_ preset: UsagePreview) {
+        guard !started else { return }
+        isUsagePreview = true
+        isDemo = false
+        sources = DataSources(codex: preset == .codex || preset == .multiple,
+                              claude: preset == .claude || preset == .multiple)
+        now = Date()
+        loadFixtures()
+        quotas = quotas.filter { sources.enabled($0.key) }
+        customSnapshots.removeAll()
+        if preset == .json {
+            let item = CustomUsageAgent(name: "Orbit", fileURL: URL(fileURLWithPath: "/synthetic/Orbit.json"))
+            sources.customAgents = [item]
+            customSnapshots = [item.id: CustomUsageSnapshot(remainingPercent: 82,
+                resetsAt: now.addingTimeInterval(18_600), todayTokens: 48_200, weekTokens: 462_000,
+                updatedAt: now)]
+        }
+        if preset == .codex {
+            quotas[.codex]?.windows = [.init(title: "7 天", usedPercent: 22,
+                                            resetsAt: now.addingTimeInterval(311_400))]
+        }
+        if preset == .multiple {
+            sources.customAgents = [.init(name: "Atlas", remainingPercent: 64)]
+        }
+        sessions.removeAll()
+        lastSessionEventAt.removeAll()
+        history.removeAll()
     }
 
     // Only the offline renderer uses this fixture. Never replace a running hub.
@@ -466,8 +556,7 @@ final class DashboardModel: ObservableObject {
         var failures: [String] = []
         let model = DashboardModel()
         let left = DeckState(), right = DeckState()
-        left.page = .system
-        left.systemSection = .devices
+        left.page = .devices
         right.page = .system
         right.expanded = true
         var samplers = 0
@@ -488,16 +577,15 @@ final class DashboardModel: ObservableObject {
         }
         left.expanded = true
         model.watchSystem(left, true)
-        right.systemSection = .devices
-        model.watchSystem(right, true)
-        left.expanded = false
-        model.setVisible(true)
-        if !model.powerVisible || model.power.isLoading || !model.power.devices.isEmpty || samplers != 1 {
-            failures.append("多屏设备页重复采样、自动读取或提前停止")
+        model.watchSystem(left, true)
+        if !model.powerVisible || model.power.isLoading || !model.power.devices.isEmpty ||
+            samplers != 1 || model.batteryTask != nil {
+            failures.append("系统与设备多屏重复采样、自动读取或提前停止")
         }
+        left.expanded = false
         right.systemSection = .details
         model.watchSystem(right, true)
-        if model.powerVisible || !model.shouldSample(epoch) || left.systemSection != .devices {
+        if model.powerVisible || !model.shouldSample(epoch) || left.page != .devices {
             failures.append("离开设备页后未清理或子页状态串屏")
         }
         var broadcasts = 0, historyUpdates = 0
@@ -509,12 +597,22 @@ final class DashboardModel: ObservableObject {
         if broadcasts != 0 || historyUpdates != 60 || model.history.count != 60 || !model.sampling {
             failures.append("采样未隔离到系统图表或采样丢失")
         }
+        left.expanded = true
+        model.watchSystem(left, true)
         right.page = .settings
         model.watchSystem(right, false)
         if model.monitorTask != nil || !model.history.isEmpty || model.shouldSample(epoch) {
             failures.append("最后一个系统页离开后仍有采样")
         }
-        left.expanded = true
+        if !model.powerVisible || model.batteryTask == nil || model.systemHistory.battery?.battery != 86 {
+            failures.append("仅保留设备页时丢失电池读数")
+        }
+        model.setVisible(false)
+        if model.batteryTask != nil || model.systemHistory.battery != nil || model.powerVisible {
+            failures.append("设备页转入后台后仍在读取或保留电量")
+        }
+        left.page = .system
+        model.setVisible(true)
         model.watchSystem(left, true)
         if samplers != 2 || model.append(.fixture(2), epoch: epoch) || !model.history.isEmpty {
             failures.append("重开后接受旧采样任务")
@@ -526,6 +624,22 @@ final class DashboardModel: ObservableObject {
         model.started = true
         model.setVisible(true)
         if model.powerVisible || samplers != 2 { failures.append("监控关闭时请求了系统数据") }
+        left.page = .devices
+        model.watchSystem(left, true)
+        let task = model.batteryTask
+        right.page = .devices
+        model.watchSystem(right, true)
+        left.expanded = false
+        model.setVisible(true)
+        if task == nil || model.batteryTask != task || !model.powerVisible || model.power.isLoading ||
+            model.monitorTask != nil || samplers != 2 {
+            failures.append("独立设备电量页依赖监控、重复采样或自动请求外设")
+        }
+        right.expanded = false
+        model.setVisible(true)
+        if model.powerVisible || model.batteryTask != nil || task?.isCancelled != true {
+            failures.append("最后一个设备窗口关闭后未停止电量刷新")
+        }
         model.isDemo = true
         if model.power.devices.isEmpty || !model.power.isDemo || model.history.count != 60 || samplers != 2 {
             failures.append("系统演示未隔离真实采样")
@@ -556,7 +670,7 @@ final class DashboardModel: ObservableObject {
         return failures
     }
 
-    private static func todayPanelTest() -> [String] {
+    private static func companionPanelTest() -> [String] {
         var failures: [String] = []
         var clock = Date(timeIntervalSince1970: 1000)
         let box = InboxModel(now: { clock })
@@ -583,39 +697,38 @@ final class DashboardModel: ObservableObject {
         box.markAllRead()
         if CompactView.timerDue(box.items) { failures.append("已读提醒仍显示在收起面板") }
         let a = DeckState(), b = DeckState()
-        a.page = .today
-        b.page = .today
-        b.todaySection = .weather
+        a.page = .planner
+        b.page = .weather
         a.expanded = true
         model.watchDashboard(a, mounted: true)
         model.watchDashboard(b, mounted: true)
         model.setVisible(true)
-        if !model.todayVisible.isEmpty { failures.append("未启动时访问今日服务") }
+        if !model.companionPages.isEmpty { failures.append("未启动时访问日历或天气") }
         model.isDemo = true
         if model.agenda.events.isEmpty || model.weather.report?.days.count != 5 || !box.isDemo {
-            failures.append("离线预览缺少今日演示数据")
+            failures.append("离线预览缺少计划、天气或通知演示数据")
         }
         model.start()
-        if model.todayVisible != [.calendar] { failures.append("收起的天气页仍请求刷新") }
+        if model.companionPages != [.planner] { failures.append("收起的天气页仍请求刷新") }
         b.expanded = true
         model.setVisible(true)
-        if model.todayVisible != [.calendar, .weather] { failures.append("今日多屏可见性异常") }
+        if model.companionPages != [.planner, .weather] { failures.append("独立页面多屏可见性异常") }
         let original = model.weather.report
         model.weather.search("样本")
         model.weather.cancelSearch()
         if !model.weather.cities.isEmpty || model.weather.report != original { failures.append("换城返回后原天气丢失") }
-        a.todaySection = .weather
+        a.page = .weather
         model.watchDashboard(a, mounted: true)
         model.watchDashboard(b, mounted: false)
-        if model.todayVisible != [.weather] { failures.append("提前停止另一屏的天气") }
-        a.todaySection = .notifications
+        if model.companionPages != [.weather] { failures.append("提前停止另一屏的天气") }
+        a.page = .notifications
         model.watchDashboard(a, mounted: true)
-        if model.todayVisible != [.notifications] { failures.append("通知子页切换失败") }
+        if model.companionPages != [.notifications] { failures.append("通知页切换失败") }
         model.setVisible(false)
-        if !model.todayVisible.isEmpty { failures.append("隐藏后仍有今日子页") }
+        if !model.companionPages.isEmpty { failures.append("隐藏后仍有活跃页面") }
         model.stop()
         if model.agenda.connected || !model.agenda.events.isEmpty || model.weather.report != nil ||
-            !box.items.isEmpty || !box.pending.isEmpty { failures.append("退出时今日数据未清理") }
+            !box.items.isEmpty || !box.pending.isEmpty { failures.append("退出时计划、天气或通知未清理") }
         let cal = AgendaDisplay.calendar
         let month = cal.date(from: DateComponents(year: 2026, month: 8, day: 1))!
         let grid = AgendaDisplay.month(month, calendar: cal)
@@ -676,7 +789,7 @@ final class DashboardModel: ObservableObject {
         failures += SettingsChecks.run()
         failures += clockTest()
         failures += systemPanelTest()
-        failures += todayPanelTest()
+        failures += companionPanelTest()
         let model = DashboardModel()
         let left = DeckState(), right = DeckState()
         left.page = .music

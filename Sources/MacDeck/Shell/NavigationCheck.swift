@@ -42,35 +42,53 @@ private final class KeyboardCheckLaunch: NSObject {
 }
 
 extension OfflineChecks {
-    static func navigationSmoke(waitForClick: Bool) throws {
-        try withKeyboardPreview(page: .sessions, label: "Navigation", prepare: { _ in }) { window in
-            try await window.checkNavigation(waitForClick: waitForClick)
+    static func hoverSmoke() throws {
+        // The existing usage fixture has no service startup path. Its panel
+        // ignores all hardware clicks, including the controls in Settings.
+        let model = DashboardModel()
+        model.showUsagePreview(.multiple)
+        try withKeyboardPreview(page: .usage, label: "Icon hover", usageFixture: model,
+                                prepare: { _ in }) { window in
+            guard window.isIgnoringMouse, model.isUsagePreview else { throw CheckFailure("Interactive hover test") }
+            try await checkHovers(window)
+            window.collapse()
         }
-        print("PASS: local Command-1...7, weather search focus, input, Return, simulated city and Esc")
+        print("PASS: ten local toolbar enters/exits, visible tracking bounds, no page changes, pin or keyboard focus, collapse")
     }
 
-    static func withKeyboardPreview(page: DeckPage, label: String,
+    static func navigationSmoke(waitForClick: Bool) throws {
+        try withKeyboardPreview(page: .sessions, label: "Navigation", prepare: { _ in }) { window in
+            try await checkHovers(window)
+            try await window.checkNavigation(waitForClick: waitForClick)
+        }
+        print("PASS: ten nonactivating toolbar hovers, local Command-1…9 and Command-0, weather search focus, input, Return, simulated city and Esc")
+    }
+
+    static func withKeyboardPreview(page: DeckPage, label: String, usageFixture: DashboardModel? = nil,
                                     prepare: @escaping @MainActor (DashboardModel) throws -> Void,
                                     exercise: @escaping @MainActor (IslandWindow) async throws -> Void) throws {
         let launch = KeyboardCheckLaunch(NSApplication.shared)
         defer { NotificationCenter.default.removeObserver(launch) }
         try withEventLoop { app in
             try await runKeyboardCheck(app, launch: launch, page: page, label: label,
-                                       prepare: prepare, exercise: exercise)
+                                       usageFixture: usageFixture, prepare: prepare, exercise: exercise)
         }
     }
 
     private static func runKeyboardCheck(_ app: NSApplication, launch: KeyboardCheckLaunch, page: DeckPage,
-                                         label: String, prepare: @MainActor (DashboardModel) throws -> Void,
+                                         label: String, usageFixture: DashboardModel?,
+                                         prepare: @MainActor (DashboardModel) throws -> Void,
                                          exercise: @MainActor (IslandWindow) async throws -> Void) async throws {
         guard let screen = NSScreen.screens.first else { throw CheckFailure("No display available") }
         let layout = DeckLayout(screen: screen, style: .automatic)
-        let model = DashboardModel()
+        let model = usageFixture ?? DashboardModel()
         // No live services or preferences, even if the test is interrupted by a click.
-        model.isDemo = true
+        if usageFixture == nil { model.isDemo = true }
+        else if !model.isUsagePreview || model.isDemo { throw CheckFailure("Expected isolated usage fixture") }
         try prepare(model)
         let inside = CGPoint(x: layout.detailRect.midX, y: layout.detailRect.midY)
-        let window = IslandWindow(model: model, layout: layout, pointer: { (inside, false) })
+        let window = IslandWindow(model: model, layout: layout, interactive: usageFixture == nil,
+                                  pointer: { (inside, false) })
         defer { window.stop(); model.stop() }
         let activeBefore = try await launch.baseline(app)
         let baselineTransitions = launch.transitions
@@ -87,7 +105,8 @@ extension OfflineChecks {
                     "activationChanges=\(launch.transitions - baselineTransitions), page=\(window.state.page.rawValue), frame=\(window.frame))")
             }
             while true {
-                guard model.isDemo, window.isVisible else { throw failure("lost demo window") }
+                let isolated = usageFixture == nil ? model.isDemo : (model.isUsagePreview && !model.isDemo)
+                guard isolated, window.isVisible else { throw failure("lost isolated window") }
                 if page == .transfer && (!model.transfer.isDemo || model.transfer.monitoring) {
                     throw failure("lost transfer isolation")
                 }
@@ -110,5 +129,45 @@ extension OfflineChecks {
         try await waitForTransition(open: true)
         try await exercise(window)
         try await waitForTransition(open: false)
+    }
+}
+
+extension OfflineChecks {
+    /// Exercise the same tracking views as the real icons. Posting global mouse
+    /// events would move the user's pointer and require an accessibility grant.
+    static func checkHovers(_ window: IslandWindow) async throws {
+        let state = window.state
+        let initialPage = state.page
+        let active = NSApp.isActive
+        guard let host = state.sheetHost, let content = host.contentView else { throw CheckFailure("Missing hover host") }
+        typealias TrackingView = NavigationHoverArea.TrackingView
+        @MainActor func icons(in view: NSView) -> [TrackingView] {
+            if let view = view as? TrackingView { return [view] }
+            return view.subviews.flatMap { icons(in: $0) }
+        }
+        window.flushDisplay()
+        let items = icons(in: content).sorted { $0.convert($0.bounds, to: nil).midX < $1.convert($1.bounds, to: nil).midX }
+        guard items.map(\.page) == DeckPage.navigationOrder else {
+            throw CheckFailure("Toolbar tracking views or order: \(items.map(\.page))")
+        }
+        for view in items {
+            let bounds = view.convert(view.bounds, to: nil)
+            guard bounds.width > 0, bounds.height > 0, content.convert(content.bounds, to: nil).contains(bounds),
+                  view.trackingAreas.contains(where: { $0.options.contains([.activeAlways, .mouseEnteredAndExited]) })
+            else { throw CheckFailure("Missing or clipped hit area for \(view.page.rawValue) \(bounds)") }
+            for type in [NSEvent.EventType.mouseEntered, .mouseExited] {
+                guard let event = NSEvent.enterExitEvent(with: type, location: NSPoint(x: bounds.midX, y: bounds.midY),
+                    modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: host.windowNumber,
+                    context: nil, eventNumber: 1, trackingNumber: 0, userData: nil)
+                else { throw CheckFailure("Could not synthesize local hover") }
+                if type == .mouseEntered { view.mouseEntered(with: event) }
+                else { view.mouseExited(with: event) }
+                try await Task.sleep(for: .milliseconds(25))
+                guard state.hoveredPage == (type == .mouseEntered ? view.page : nil), state.page == initialPage,
+                      !window.isKey, !state.pinned, !window.acceptsKeyboard, NSApp.isActive == active else {
+                    throw CheckFailure("Hover changed focus, page or tooltip on \(view.page.rawValue)")
+                }
+            }
+        }
     }
 }

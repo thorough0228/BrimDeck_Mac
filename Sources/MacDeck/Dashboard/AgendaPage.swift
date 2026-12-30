@@ -1,37 +1,5 @@
 import SwiftUI
 
-struct AgendaControls: View {
-    @ObservedObject var agenda: AgendaModel
-    @ObservedObject var state: DeckState
-
-    var body: some View {
-        TransferButton(title: "今天", icon: "calendar") { agenda.goToday() }
-        if agenda.connected || agenda.isDemo {
-            GlyphButton(icon: "arrow.clockwise", title: "刷新日历") { agenda.refresh() }
-                .disabled(agenda.isLoading)
-            if !agenda.isDemo {
-                TransferButton(title: "断开日历", icon: "xmark.circle") { agenda.disconnect() }
-                    .help("停止访问并清除日程。系统权限可在系统设置中撤销")
-            }
-        } else {
-            TransferButton(title: agenda.isLoading ? "连接中…" : "连接日历", icon: "calendar.badge.plus", tint: Ink.mint) {
-                state.pinned = true
-                agenda.connect()
-            }.disabled(agenda.isLoading)
-        }
-    }
-}
-
-struct AgendaStatus: View {
-    @ObservedObject var agenda: AgendaModel
-    var body: some View {
-        let fallback = agenda.connected ? "已连接系统日历 · 只读" : "连接后只读取日程，不修改日历"
-        let text = agenda.isDemo ? "演示日程 · 未访问系统日历" : agenda.status.isEmpty ? fallback : agenda.status
-        Label(text, systemImage: agenda.isLoading ? "hourglass" : "lock")
-            .help(text).minimumScaleFactor(0.85)
-    }
-}
-
 enum AgendaDisplay {
     static var calendar: Calendar {
         var local = Calendar(identifier: .gregorian)
@@ -94,127 +62,166 @@ enum AgendaDisplay {
     }
 }
 
-struct AgendaPage: View {
+struct PlannerCalendar: View {
+    @ObservedObject var planner: PlannerModel
     @ObservedObject var agenda: AgendaModel
+    @ObservedObject var state: DeckState
+    @State var yearPicker: Int? = nil
+
+    private var date: Date { state.plannerDate }
+    private var calendar: Calendar { AgendaDisplay.calendar }
 
     var body: some View {
-        let cal = AgendaDisplay.calendar
-        let selection = agenda.selectedDate
-        let parts = cal.dateComponents([.year, .month, .day, .weekday], from: selection)
-        let days = AgendaDisplay.month(selection, calendar: cal)
-        let index = AgendaDisplay.index(agenda.events, days: days, selection: selection, calendar: cal)
-        return HStack(spacing: 12) {
-            VStack(spacing: 3) {
-                HStack(spacing: 2) {
-                    Text("\(String(parts.year ?? 0)) 年 \(parts.month ?? 0) 月")
-                        .font(.system(size: 14, weight: .semibold))
-                    Spacer()
-                    GlyphButton(icon: "chevron.left", title: "上个月") { agenda.moveMonth(-1) }
-                    GlyphButton(icon: "chevron.right", title: "下个月") { agenda.moveMonth(1) }
-                }.padding(.leading, 14).padding(.trailing, 6).frame(height: 28)
-                Grid(horizontalSpacing: 3, verticalSpacing: 1) {
-                    GridRow {
-                        ForEach(0..<7, id: \.self) { i in
-                            Text(AgendaDisplay.weekdays[i]).font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(i >= 5 ? Ink.apricot : Ink.muted).frame(height: 19)
-                        }
+        let parts = calendar.dateComponents([.year, .month], from: date)
+        let year = parts.year ?? 2000
+        VStack(spacing: 6) {
+            HStack(spacing: 0) {
+                Button { yearPicker = yearPicker == nil ? year : nil } label: {
+                    HStack(spacing: 4) {
+                        Text("\(String(year)) 年 \(parts.month ?? 1) 月")
+                        Image(systemName: yearPicker == nil ? "chevron.down" : "chevron.up")
+                            .font(.system(size: 9, weight: .bold))
+                    }.font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white).padding(.horizontal, 4).frame(height: 28)
+                }.buttonStyle(DeckButtonStyle()).accessibilityHint("跳转到其他年月")
+                Spacer(minLength: 0)
+                if !calendar.isDateInToday(date) || yearPicker != nil {
+                    Button {
+                        state.plannerDate = calendar.startOfDay(for: Date())
+                        yearPicker = nil
+                    } label: {
+                        Text("今天").font(.system(size: 11)).frame(width: 32, height: 24)
+                    }.buttonStyle(DeckButtonStyle(tint: Ink.mint, active: true))
+                }
+                GlyphButton(icon: "chevron.left", title: "上个月") { navigate(-1) }
+                GlyphButton(icon: "chevron.right", title: "下个月") { navigate(1) }
+            }.frame(height: 30)
+            Rectangle().fill(Ink.rule).frame(height: 1)
+            if let yearPicker {
+                monthPicker(yearPicker, current: parts)
+            } else {
+                monthGrid
+            }
+        }
+        .padding(.horizontal, 8).frame(width: 222, height: 278).card(tint: Ink.mint)
+        .onChange(of: date) { _, _ in yearPicker = nil }
+    }
+
+    private var monthGrid: some View {
+        let days = AgendaDisplay.month(date, calendar: calendar)
+        let system = AgendaDisplay.index(agenda.events(in: date), days: days, selection: date, calendar: calendar)
+        let marked = planner.markedDays(in: date)
+        let overdue = planner.overdueDays(in: date)
+        return VStack(spacing: 7) {
+            Grid(horizontalSpacing: 2, verticalSpacing: 2) {
+                GridRow {
+                    ForEach(0..<7, id: \.self) { i in
+                        Text(AgendaDisplay.weekdays[i]).font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(i >= 5 ? Ink.apricot : Ink.muted).frame(height: 18)
                     }
-                    ForEach(0..<(days.count / 7), id: \.self) { row in
-                        GridRow {
-                            ForEach(0..<7, id: \.self) { col in
-                                dateButton(days[row * 7 + col], occupied: index.marks[row * 7 + col], calendar: cal)
-                            }
+                }
+                ForEach(0..<(days.count / 7), id: \.self) { row in
+                    GridRow {
+                        ForEach(0..<7, id: \.self) { col in
+                            let i = row * 7 + col
+                            let day = days[i]
+                            let number = calendar.component(.day, from: day)
+                            dateButton(day, number: number, occupied: marked.contains(number),
+                                       overdue: overdue.contains(number), system: system.marks[i])
                         }
                     }
                 }
             }
-            .frame(width: 266, height: 236).card(tint: Ink.mint)
-            VStack(spacing: 0) {
-                let weekday = AgendaDisplay.weekdays[((parts.weekday ?? 2) + 5) % 7]
-                let title = "\(parts.month ?? 0) 月 \(parts.day ?? 0) 日  周" + weekday
-                AgendaDay(title: title, events: index.selected, date: selection, loading: agenda.isLoading,
-                          connected: agenda.connected || agenda.isDemo, status: agenda.isDemo ? "" : agenda.status)
-                    .id(selection)
-            }.padding(.horizontal, 14).frame(width: 290, height: 236).card(tint: Ink.blue)
+            HStack(spacing: 10) {
+                key("计划", tint: Ink.mint)
+                key("逾期", tint: Ink.amber, hollow: true)
+                key("日历", tint: Ink.blue)
+            }.font(.system(size: 10.5)).foregroundStyle(Ink.muted).frame(height: 19)
+        }.frame(height: 216)
+    }
+
+    private func key(_ title: String, tint: Color, hollow: Bool = false) -> some View {
+        HStack(spacing: 4) {
+            Circle().fill(hollow ? .clear : tint).overlay(Circle().strokeBorder(tint))
+                .frame(width: 5, height: 5)
+            Text(title)
         }
     }
 
-    private func dateButton(_ day: Date, occupied: Bool, calendar: Calendar) -> some View {
-        let selected = calendar.isDate(day, inSameDayAs: agenda.selectedDate)
-        let current = calendar.isDate(day, equalTo: agenda.selectedDate, toGranularity: .month)
+    private func dateButton(_ day: Date, number: Int, occupied: Bool, overdue: Bool, system: Bool) -> some View {
+        let selected = calendar.isDate(day, inSameDayAs: date)
+        let current = calendar.isDate(day, equalTo: date, toGranularity: .month)
         let today = calendar.isDateInToday(day)
-        let marked = current && occupied
-        let number = calendar.component(.day, from: day)
-        let month = calendar.component(.month, from: day)
-        return Button { agenda.select(day) } label: {
+        let label = "\(calendar.component(.month, from: day)) 月 \(number) 日" + (today ? "，今天" : "")
+        let hint = (current && occupied ? "，有计划" : "") + (current && overdue ? "，有逾期待办" : "") +
+            (system ? "，有只读日历" : "")
+        return Button { state.plannerDate = day } label: {
             Text("\(number)").font(.system(size: 12, weight: today || selected ? .bold : .medium))
-                .monospacedDigit()
-                .foregroundStyle(selected ? Ink.backdrop : today ? Ink.mint : current ? .white : Ink.muted.opacity(0.62))
-                .frame(width: 32, height: 27)
+                .monospacedDigit().padding(.bottom, 2)
+                .foregroundStyle(selected ? Ink.backdrop : today ? Ink.mint : current ? .white : Ink.muted.opacity(0.5))
+                .frame(width: 27, height: 26)
                 .background(RoundedRectangle(cornerRadius: 8).fill(selected ? Ink.mint : .clear))
                 .overlay(alignment: .bottom) {
-                    if marked {
-                        Circle().fill(selected ? Ink.backdrop : Ink.mint).frame(width: 3.5, height: 3.5).padding(.bottom, 2)
-                    }
+                    HStack(spacing: 2) {
+                        if current && occupied {
+                            Circle().fill(selected ? Ink.backdrop : Ink.mint).frame(width: 3.5, height: 3.5)
+                        }
+                        if current && overdue {
+                            Circle().strokeBorder(selected ? Ink.backdrop : Ink.amber, lineWidth: 1)
+                                .frame(width: 5, height: 5)
+                        }
+                        if current && system {
+                            Circle().fill(selected ? Color.indigo : Ink.blue).frame(width: 3.5, height: 3.5)
+                        }
+                    }.padding(.bottom, 2)
                 }
         }
         .buttonStyle(DeckButtonStyle(tint: Ink.mint))
-        .accessibilityLabel("\(month) 月 \(number) 日" + (today ? "，今天" : "") + (marked ? "，有日程" : ""))
+        .accessibilityLabel(label + hint)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
-}
 
-struct AgendaDay: View {
-    let title: String
-    let events: [AgendaEvent]
-    let date: Date
-    let loading: Bool
-    let connected: Bool
-    let status: String
-    @State private var page = 0
-
-    var body: some View {
-        let last = max(0, events.count - 1) / 4
-        return VStack(spacing: 4) {
-            HStack(spacing: 6) {
-                Text(title).font(.system(size: 13, weight: .semibold))
-                Spacer(minLength: 1)
-                if !events.isEmpty { Text("\(events.count) 项").foregroundStyle(Ink.muted) }
-                TodayPager(page: $page, last: last)
-            }.frame(height: 28)
-            if loading || events.isEmpty {
-                VStack(spacing: 9) {
-                    Image(systemName: loading ? "hourglass" : connected ? "calendar" : "calendar.badge.plus")
-                        .font(.system(size: 24)).foregroundStyle(Ink.blue)
-                    Text(!status.isEmpty ? status : loading ? "读取中…" : connected ? "当日暂无日程" : "连接系统日历")
-                        .font(.system(size: 14, weight: .semibold)).multilineTextAlignment(.center)
-                    if !connected && !loading && status.isEmpty {
-                        Text("点击「连接日历」并允许完全访问，即可在本机查看当月日程。")
-                            .foregroundStyle(Ink.muted).multilineTextAlignment(.center)
-                            .lineSpacing(3).padding(.horizontal, 14)
-                    } else if !connected && !loading {
-                        Text("检查「隐私与安全性」中的日历权限后重新连接。")
-                            .foregroundStyle(Ink.muted).multilineTextAlignment(.center)
-                    }
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(events.dropFirst(min(last, page) * 4).prefix(4)) { event in
-                        HStack(spacing: 10) {
-                            Capsule().fill(event.allDay ? Ink.apricot : Ink.blue).frame(width: 3, height: 29)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(verbatim: event.title.isEmpty ? "无标题日程" : event.title)
-                                    .lineLimit(1).font(.system(size: 13, weight: .medium))
-                                Text(AgendaDisplay.time(event, on: date, calendar: AgendaDisplay.calendar))
-                                    .foregroundStyle(Ink.muted).monospacedDigit().font(.system(size: 11.5))
-                            }
-                            Spacer(minLength: 0)
-                        }.frame(height: 46).help(event.title).accessibilityElement(children: .combine)
-                        .overlay(alignment: .top) { Rectangle().fill(Ink.rule).frame(height: 0.75) }
-                    }
-                }.frame(maxHeight: .infinity, alignment: .top)
+    private func monthPicker(_ year: Int, current: DateComponents) -> some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 2) {
+                yearArrow(-10)
+                yearArrow(-1)
+                Text("\(String(year)) 年").font(.system(size: 14, weight: .semibold)).frame(width: 76)
+                yearArrow(1)
+                yearArrow(10)
             }
-        }.padding(.vertical, 10)
-        .onChange(of: last) { _, n in page = min(page, n) }
+            Grid(horizontalSpacing: 5, verticalSpacing: 6) {
+                ForEach(0..<4, id: \.self) { row in
+                    GridRow {
+                        ForEach(1...3, id: \.self) { col in
+                            let month = row * 3 + col
+                            Button {
+                                if let next = calendar.date(from: DateComponents(year: year, month: month, day: 1)) {
+                                    state.plannerDate = next
+                                    yearPicker = nil
+                                }
+                            } label: {
+                                Text("\(month) 月").frame(width: 60, height: 34)
+                            }.buttonStyle(DeckButtonStyle(tint: Ink.mint,
+                                active: current.month == month && current.year == year))
+                        }
+                    }
+                }
+            }
+        }.frame(height: 216)
+    }
+
+    private func yearArrow(_ step: Int) -> some View {
+        let symbol = "chevron." + (step < 0 ? "left" : "right") + (abs(step) == 10 ? ".2" : "")
+        return GlyphButton(icon: symbol, title: (step < 0 ? "向前" : "向后") + "\(abs(step)) 年") {
+            yearPicker = min(2100, max(1900, (yearPicker ?? 2000) + step))
+        }
+    }
+
+    private func navigate(_ months: Int) {
+        yearPicker = nil
+        if let next = calendar.date(byAdding: .month, value: months, to: date), PlanBook.validDate(next) {
+            state.plannerDate = next
+        }
     }
 }

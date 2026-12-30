@@ -2,12 +2,13 @@ import SwiftUI
 import Combine
 
 enum SettingsRoute {
-    case sources, page(DeckPage), system(SystemSection), today(TodaySection)
+    case sources, page(DeckPage), system(SystemSection), planner(PlannerSection)
     case transfer(TransferSection, TransferModel)
 
     @MainActor func open(_ state: DeckState) {
         switch self {
         case .sources, .page(.settings):
+            if state.addingAgent { state.addingAgent = false }
             state.settingsSection = .sources
             state.page = .settings
         case .page(let page):
@@ -18,9 +19,9 @@ enum SettingsRoute {
         case .transfer(let section, let model):
             if model.section != section { model.section = section }
             state.page = .transfer
-        case .today(let section):
-            state.todaySection = section
-            state.page = .today
+        case .planner(let section):
+            state.plannerSection = section
+            state.page = .planner
         }
     }
 }
@@ -46,7 +47,7 @@ struct SettingsFeatures: View {
         HStack(spacing: 12) {
             VStack(spacing: 0) {
                 MonitorFeature(model: model, state: state)
-                DeviceFeature(power: model.power, state: state, enabled: model.sources.monitor || model.isDemo)
+                DeviceFeature(power: model.power, state: state)
                 TransferFeatures(transfer: model.transfer, state: state)
             }.padding(.horizontal, 10).frame(width: 278, height: 236).card(tint: Ink.mint)
             VStack(spacing: 0) {
@@ -120,13 +121,12 @@ private struct MonitorFeature: View {
 private struct DeviceFeature: View {
     @ObservedObject var power: DevicePowerModel
     let state: DeckState
-    let enabled: Bool
 
     var body: some View {
-        let status = !enabled ? "需先开启系统监控" : power.isLoading ? "正在读取" :
+        let status = power.isLoading ? "正在读取" :
             power.updatedAt != nil || power.isDemo ? power.status : "进入设备页后按需读取"
         return FeatureRow(name: "设备电量", symbol: "headphones", tint: Ink.blue, status: status) {
-            SettingsRoute.system(.devices).open(state)
+            SettingsRoute.page(.devices).open(state)
         }
     }
 }
@@ -192,10 +192,10 @@ private struct CalendarFeature: View {
     let state: DeckState
     var body: some View {
         let status = agenda.isDemo ? "演示 · 使用模拟日程" : agenda.isLoading ? "连接或读取中" :
-            agenda.connected ? "已连接 · 仅读取" : "未连接"
-        return FeatureRow(name: "日历", symbol: "calendar", tint: Ink.apricot, status: status, action: "断开",
+            agenda.connected ? "系统日历 · 只读" : "本地日程、待办与便签"
+        return FeatureRow(name: "计划", symbol: "calendar", tint: Ink.apricot, status: status, action: "断开",
                           stop: (agenda.connected || agenda.isLoading) && !agenda.isDemo ? { FeatureControls.disconnect(agenda) } : nil) {
-            SettingsRoute.today(.calendar).open(state)
+            SettingsRoute.planner(.events).open(state)
         }
     }
 }
@@ -209,7 +209,7 @@ private struct WeatherFeature: View {
             weather.report != nil ? "已选城市 · 不定位" : canClear ? weather.status : "未选城市 · 不定位"
         return FeatureRow(name: "天气", symbol: "cloud.sun", tint: Ink.blue, status: status, action: "清除",
                           stop: canClear && !weather.isDemo ? { weather.clear() } : nil) {
-            SettingsRoute.today(.weather).open(state)
+            SettingsRoute.page(.weather).open(state)
         }
     }
 }
@@ -221,7 +221,7 @@ private struct InboxFeature: View {
         let mode = inbox.isDemo ? "模拟通知" : inbox.systemEnabled ? "横幅已开" : "仅应用内"
         return FeatureRow(name: "通知", symbol: "bell", tint: Ink.amber, status: "\(mode) · \(inbox.pending.count) 条待发",
                           action: "关横幅", stop: inbox.systemEnabled && !inbox.isDemo ? { inbox.disableSystem() } : nil) {
-            SettingsRoute.today(.notifications).open(state)
+            SettingsRoute.page(.notifications).open(state)
         }
     }
 }

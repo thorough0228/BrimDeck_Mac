@@ -9,7 +9,9 @@ struct OfflineIntegrationTests {
             return
         }
         do {
+            // Exercise the synchronous main-run-loop IPC harness before the first async suspension.
             try run()
+            try await checkCustomUsage()
             let missing = await CodexSource.request(locate: { nil })
             precondition(missing.issue == .cliMissing && missing.windows.isEmpty && missing.message?.contains("未找到") == true)
             print("PASS · unavailable CLI")
@@ -130,7 +132,7 @@ struct OfflineIntegrationTests {
         let today = iso.string(from: Date())
         let handshake = """
         read -r initLine
-        case "$initLine" in *'"version":"1.0.0"'*) ;; *) exit 1 ;; esac
+        case "$initLine" in *'"version":"1.2.0"'*) ;; *) exit 1 ;; esac
         echo '{"id":1,"result":{"userAgent":"fake-v1"}}'
         read -r ready
         read -r limits

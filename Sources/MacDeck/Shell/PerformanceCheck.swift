@@ -134,7 +134,7 @@ final class PerformanceCheck: NSObject {
         let probe = PerformanceCheck(window: window, layout: layout)
         print("Demo, one visible click-through panel, no external sampling or helper processes.")
         print("macOS \(ProcessInfo.processInfo.operatingSystemVersionString), scale \(screen.backingScaleFactor), max \(screen.maximumFramesPerSecond) Hz")
-        print("Per mode: warm up all seven pages once. Timed from expand through stable refresh after display flush.")
+        print("Per mode: warm up all ten pages once. Timed from expand through stable refresh after display flush.")
         if systemReduced {
             print("System Reduce Motion enabled. Normal motion unavailable under this setting.")
         } else {

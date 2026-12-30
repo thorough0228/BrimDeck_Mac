@@ -1,10 +1,12 @@
-# MacDeck 1.0.0 · 发布与回退
+# MacDeck 1.2.0 · 发布与回退
 
-**当前为 Apple Silicon 本地候选版，构建 10。公开分发暂缓。** 本轮沿用 ZIP 独立分发路线。应用包是临时签名，未执行开发者签名、公证、上传、安装或对外发布。实际结果见[验收记录](V1.0-Acceptance.md)，用户可见变化见[版本记录](../CHANGELOG.md)。
+**[GitHub V1.2.0](https://github.com/thorough0228/BrimDeck_Mac/releases/tag/V1.2.0) 提供适用于 Apple Silicon 的构建 12。** [安装包](Installer.md)未签名、未公证，应用使用本地临时签名。请核对下载文件的 SHA-256。下文第 2、3 节单列 Developer ID 签名与公证的准备工作，本次 GitHub 版本未走该流程。见[验收记录](V1.2-Acceptance.md)与[版本记录](../CHANGELOG.md)。
 
-## 1. 核验手中的候选版
+## 1. 核验下载文件与本地归档
 
-在交付目录中保留两份 ZIP 和校验文件，执行 `shasum -a 256 -c MacDeck-1.0.0-SHA256.txt`，两份都应显示 OK。摘要用于发现文件变化，发布者身份需另行确认。
+仅下载 PKG 时，执行 `shasum -a 256 MacDeck-1.2.0-arm64.pkg`，与发布页或 [README](../README.md#安装) 中的摘要比对。
+
+本地完整归档在交付目录中保留 PKG、两份 ZIP 和校验文件，执行 `shasum -a 256 -c MacDeck-1.2.0-SHA256.txt`，三份都应显示 OK。摘要用于发现文件变化，发布者身份需另行确认。
 
 将源码包解压到一个新的工作目录。在该目录中运行以下命令。需使用 Apple Silicon Mac、Swift 6 工具链与 Apple 命令行开发工具。
 
@@ -12,6 +14,7 @@
 ./scripts/build-app.sh
 ./scripts/verify-release.sh --local dist/MacDeck.app
 dist/MacDeck.app/Contents/MacOS/MacDeck --self-test
+Tests/Integration/run.sh
 Tests/Integration/release-checks.sh
 ```
 
@@ -23,10 +26,10 @@ Tests/Integration/release-checks.sh
 | --- | --- | --- |
 | 发布主体 | 核实产品名、图标、源码和素材的使用与再分发权，确定许可证、支持渠道、隐私联系信息和发布域名 | 待发布方确认。源码交付本身不授予第三方再分发许可 |
 | 版本和身份 | 核实团队与 `app.macdeck.island` 的归属，确认版本、构建号、更新路径及登录项兼容性。保留可复现的源码、资源和工具链记录 | 本地版本一致。未验证团队归属 |
-| 开发者凭据 | 有效 Developer ID Application 证书和相应私钥，已配好的公证钥匙串配置及联网条件 | 仅统计本机有效签名身份，结果为 0。未读取私钥或测试公证账号 |
+| 开发者凭据 | 有效 Developer ID Application 证书和相应私钥，已配好的公证钥匙串配置及联网条件 | 本轮未使用开发者签名身份或公证账号 |
 | 数据与服务 | 复核下文的隐私和天气使用范围，提供面向用户的最终说明 | 仅限当前候选场景 |
 | 系统和实机 | 签名包在最低版本 macOS 14 和当前系统上从真实下载路径验证，检查干净用户首次启动、升级、回退、休眠、多屏及各项权限 | 已做本机候选验证，待签名包与跨机复测 |
-| 发布审批 | 记录实际团队、提交编号、公证结果、最终 ZIP 摘要、批准人和回退目标 | 未授权对外发布 |
+| 发布审批 | 记录实际团队、提交编号、公证结果、最终 ZIP 摘要、批准人和回退目标 | 已授权发布 GitHub 试用版，未申请 Apple 公证 |
 
 ### 数据与隐私复核
 
@@ -59,17 +62,17 @@ xcrun notarytool submit dist/MacDeck-notary.zip --keychain-profile "${NOTARY_PRO
 xcrun stapler staple dist/MacDeck.app
 xcrun stapler validate dist/MacDeck.app
 ./scripts/verify-release.sh --distribution dist/MacDeck.app
-ditto -c -k --keepParent dist/MacDeck.app dist/MacDeck-1.0.0-arm64-release.zip
+ditto -c -k --keepParent dist/MacDeck.app dist/MacDeck-1.2.0-arm64-release.zip
 mkdir dist/verify-distribution
-ditto -x -k dist/MacDeck-1.0.0-arm64-release.zip dist/verify-distribution
+ditto -x -k dist/MacDeck-1.2.0-arm64-release.zip dist/verify-distribution
 ./scripts/verify-release.sh --distribution dist/verify-distribution/MacDeck.app
-shasum -a 256 dist/MacDeck-1.0.0-arm64-release.zip
+shasum -a 256 dist/MacDeck-1.2.0-arm64-release.zip
 ```
 
-4. 以最终 ZIP 复核首次打开和离线启动、原位升级、菜单、全局热键冲突、刘海与外屏布局。用独立测试账号分别验证授权、拒绝和撤销日历、系统横幅、播放器自动化、音频和剪贴板权限。检查真实外设、账号接入与钩子卸载。复跑[验收中的性能与功能检查](V1.0-Acceptance.md)，核对最终发布说明与校验值，再经授权发布。
+4. 以最终 ZIP 复核首次打开和离线启动、原位升级、菜单、全局热键冲突、刘海与外屏布局。用独立测试账号分别验证授权、拒绝和撤销日历、系统横幅、播放器自动化、音频和剪贴板权限。检查真实外设、账号接入与钩子卸载。复跑[计划和十页导航验收](V1.2-Acceptance.md)、[用量智能体验收](V1.1-Acceptance.md)及 [V1.0 性能与功能基线检查](V1.0-Acceptance.md)，核对最终发布说明与校验值，再经授权发布。
 
 ## 4. 升级与回退
 
 升级前保存仍需使用的临时剪贴板条目和计时信息，正常退出旧版本。钩子绑定应用路径，路径或定义变化时，按[接入说明](Integrations.md)先在旧路径移除，再从新位置重新配置。不要覆盖其他工具的配置。
 
-遇到严重回归时先暂停分发并保留失败版本及其摘要。退出应用，恢复上一个已验证、适用于相同渠道的版本。核对授权、偏好、登录项和接入命令后再恢复使用。项目保留 V0.6 供本机回退。若首次公开发布没有上一份已公证版本，先撤回下载和发布公告，待修正版完成同样的审核再恢复。不可用本地临时签名包替换公开下载。
+遇到严重回归时先暂停分发并保留失败版本及其摘要。退出应用，恢复上一个已验证、适用于相同渠道的版本。核对授权、偏好、登录项和接入命令后再恢复使用。项目保留 V1.1.0 和 V1.0.0 本地归档。回退前备份本机计划，旧版无法显示这些数据。若首次公开发布没有上一份已公证版本，先撤回下载和发布公告，待修正版完成同样的审核再恢复。已公证的下载渠道应始终提供符合相同签名和公证要求的回退版本。

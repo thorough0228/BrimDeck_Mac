@@ -34,6 +34,16 @@ struct DetailSurface: View {
 
     var body: some View {
         DashboardView(model: model, state: state)
+            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)
+                .merge(with: NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange))
+                .receive(on: DispatchQueue.main)) { _ in state.refreshPlannerDate() }
+            .onChange(of: model.usageAgents.count, initial: true) { _, _ in
+                state.reconcileUsagePages(model.usageAgents)
+            }
+            .onChange(of: model.isDemo) { _, _ in
+                state.cancelSheet()
+                if state.addingAgent { state.addingAgent = false }
+            }
             .frame(width: DeckLayout.dashboard.width, height: DeckLayout.dashboard.height)
             .background(Color.black)
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
@@ -158,6 +168,7 @@ final class IslandWindow {
         panel.menuAction = { [weak self] in self?.state.onPreferences() }
         state.onClose = { [weak self] in self?.collapse() }
         state.onPinChange = { [weak self] in self?.updateFocus() }
+        if interactive || model.isUsagePreview { state.sheetHost = panel }
 
         surface.wantsLayer = true
         surface.layer?.masksToBounds = true
@@ -226,6 +237,7 @@ final class IslandWindow {
         state.selectPage(requested: page, latestWait: latestWait, reopening: detail != nil)
         let opening = !state.expanded
         if opening {
+            state.refreshPlannerDate()
             state.expanded = true
             visibilityChanged()
             panel.ignoresMouseEvents = !interactive
@@ -244,6 +256,12 @@ final class IslandWindow {
     }
 
     func collapse(immediate: Bool = false, hoverExit: PreviewHover? = nil) {
+        // A normal toggle must not silently dismiss unsaved edits. Forced layout
+        // changes and teardown end the sheet with cancellation, never acceptance.
+        if state.showingSheet {
+            guard immediate else { return }
+            state.cancelSheet()
+        }
         hoverTask?.cancel()
         leaveTask?.cancel()
         let wasExpanded = state.expanded
@@ -491,25 +509,26 @@ extension IslandWindow {
         try requireDemo()
         if !waitForClick { expand(pinned: true) }
         try await awaitInput("Click the pin in the top right of the sessions demo") { state.pinned && panel.isKeyWindow }
-        let codes: [UInt16] = [18, 19, 20, 21, 23, 22, 26] // ANSI 1...7
+        let codes: [UInt16] = [18, 19, 20, 21, 23, 22, 26, 28, 25, 29] // ANSI 1…9, 0
         for (index, expected) in DeckPage.allCases.enumerated() {
             guard state.page != expected else { throw CheckFailure("Navigation test needs a page change") }
-            try postKey(String(index + 1), codes[index], modifiers: .command)
+            try postKey(expected.shortcutDigit, codes[index], modifiers: .command)
             try await Task.sleep(for: .milliseconds(200))
             guard state.page == expected, state.pinned, panel.isKeyWindow, showingDetail else {
-                throw CheckFailure("Command-\(index + 1) did not open \(expected.rawValue)")
+                throw CheckFailure("Command-\(expected.shortcutDigit) did not open \(expected.rawValue)")
             }
         }
         try requireDemo()
         model.weather.clear()
-        state.todaySection = .weather
+        try postKey(DeckPage.weather.shortcutDigit, 28, modifiers: .command)
+        try await awaitInput("Return to the weather page") { state.page == .weather }
         state.pinned = false
         try await Task.sleep(for: .milliseconds(300))
         guard !panel.isKeyWindow, !panel.canBecomeKey, model.weather.cities.isEmpty, model.weather.city == nil else {
             throw CheckFailure("Weather preview did not release keyboard or clear fixtures")
         }
         let scale = min(frame.width / DeckLayout.dashboard.width, frame.height / DeckLayout.dashboard.height)
-        let field = CGPoint(x: frame.width / 2 - 180 * scale, y: frame.height / 2 + 59 * scale)
+        let field = CGPoint(x: frame.width / 2 - 90 * scale, y: frame.height / 2 + 62 * scale)
         if !waitForClick {
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 guard let event = NSEvent.mouseEvent(with: type, location: field, modifierFlags: [],
@@ -530,7 +549,7 @@ extension IslandWindow {
         }
         func beforeReturn(_ stage: String) throws {
             try requireDemo()
-            guard state.page == .today, state.todaySection == .weather,
+            guard state.page == .weather,
                   !model.weather.isLoading, model.weather.cities.isEmpty, model.weather.city == nil,
                   model.weather.status == initialStatus else { throw weatherFailure(stage + " premature search or page change") }
         }
@@ -573,7 +592,7 @@ extension IslandWindow {
         let submitDeadline = ContinuousClock.now.advanced(by: .seconds(2))
         while true {
             try requireDemo()
-            guard state.page == .today, state.todaySection == .weather, state.pinned, panel.isKeyWindow,
+            guard state.page == .weather, state.pinned, panel.isKeyWindow,
                   panel.canBecomeKey else { throw weatherFailure("submit lost focus") }
             guard ContinuousClock.now < submitDeadline else { throw weatherFailure("submit timeout") }
             if !model.weather.isLoading, !model.weather.cities.isEmpty {
