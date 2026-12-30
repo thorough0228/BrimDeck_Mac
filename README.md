@@ -21,14 +21,14 @@
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/usage.png">
-  <img src="docs/images/hero.webp" width="100%" alt="指针悬停在屏幕顶部，MacDeck 从胶囊展开，依次展示 AI 用量、会话、系统监控、设备电量、设置、音乐、中转、日历、天气和通知，随后收起">
+  <img src="docs/images/hero.webp" width="100%" alt="MacDeck V1.2.0 从胶囊展开。指针悬停时显示图标名称与快捷键，依次切换用量、会话、系统监控、设置、音乐、中转、计划、天气、通知、设备电量，最后移出面板，灵动岛收起。">
 </picture>
 
-<sub>展开与收起动画录于 V1.0.0 · <a href="docs/images/usage.png">V1.2.0 用量页</a> · 全部使用演示数据</sub>
+<sub>MacDeck V1.2.0 · 悬停查看名称与快捷键，点击切换十个页面 · 内置演示数据 · <a href="docs/images/usage.png">查看静态图</a></sub>
 
 </div>
 
-> **V1.2.0**　计划、天气、通知、系统监控和设备电量均可直接打开。将指针移到顶部图标上，[查看名称和快捷键](docs/images/navigation-hover.png)。[完整指南](docs/Guide.md)
+> **V1.2.0**　按 ⌘7 打开计划、⌘8 查看天气、⌘9 打开通知。系统监控和设备电量也有各自的入口。[悬停提示](docs/images/navigation-hover.png) · [完整指南](docs/Guide.md)
 
 ## 为什么用 MacDeck
 

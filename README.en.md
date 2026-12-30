@@ -21,14 +21,14 @@ Hover at the top of the screen to peek. Move away to close, or press <kbd>⌃</k
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/usage.png">
-  <img src="docs/images/hero.webp" width="100%" alt="MacDeck expands on hover, cycles through AI usage, sessions, system activity, batteries, settings, music, transfers, calendar, weather and notifications, then collapses">
+  <img src="docs/images/hero.webp" width="100%" alt="MacDeck V1.2.0 expands from a capsule. Hovering reveals each icon’s name and shortcut. The pointer selects Usage, Sessions, System Monitor, Settings, Music, Transfers, Planner, Weather, Notifications, and Batteries, then moves away to collapse the panel.">
 </picture>
 
-<sub>V1.0.0 animation · <a href="docs/images/usage.png">V1.2.0 usage page</a> · Built-in demo data · Simplified Chinese interface</sub>
+<sub>MacDeck V1.2.0 · Hover for names and shortcuts, click to switch between ten pages · Built-in demo data · <a href="docs/images/usage.png">View still image</a></sub>
 
 </div>
 
-> **V1.2.0** · Open Planner, Weather, Notifications, System Monitor, and Batteries directly. Hover over a toolbar icon to [see its name and shortcut](docs/images/navigation-hover.png). [Guide in Chinese](docs/Guide.md)
+> **V1.2.0** · Press ⌘7 for Planner, ⌘8 for Weather, and ⌘9 for Notifications. System Monitor and Batteries each have their own page. [Hover preview](docs/images/navigation-hover.png) · [Guide in Chinese](docs/Guide.md)
 
 ## Why MacDeck
 
