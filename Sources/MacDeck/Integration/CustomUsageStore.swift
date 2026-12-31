@@ -52,6 +52,9 @@ struct CustomUsageSnapshot: Equatable, Sendable {
 
     func valid(at now: Date) -> Self {
         guard let updatedAt else { return self } // Manual values have no expiry.
+        guard updatedAt <= now.addingTimeInterval(5) else {
+            return Self(message: "文件修改时间异常")
+        }
         if let resetsAt, resetsAt <= now {
             return Self(message: "额度已重置，请更新文件")
         }
@@ -72,18 +75,22 @@ struct CustomUsageSnapshot: Equatable, Sendable {
 final class CustomUsageStore: ObservableObject {
     @Published private(set) var snapshots: [UUID: CustomUsageSnapshot] = [:]
     private var agents: [CustomUsageAgent] = []
-    private var jobs: [UUID: Task<Void, Never>] = [:]
+    // Multiple labels can select the same file. Only surviving subscriptions may
+    // keep a result or join a read after an edit, deletion or ID reuse.
+    private var files: [URL: Set<UUID>] = [:]
+    private var jobs: [URL: Task<Void, Never>] = [:]
+    private var refreshAt: [URL: Date] = [:]
     private var alarm: Timer?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private let reader: @Sendable (URL) async -> CustomUsageSnapshot
     private let interval: TimeInterval
-    private var refreshAt: Date?
+    private let now: () -> Date
 
-    init(interval: TimeInterval = 60, reader: @escaping @Sendable (URL) async -> CustomUsageSnapshot = {
-        await CustomUsageFile.read($0)
-    }) {
+    init(interval: TimeInterval = 60, now: @escaping () -> Date = Date.init,
+         reader: @escaping @Sendable (URL) async -> CustomUsageSnapshot = { await CustomUsageFile.read($0) }) {
         self.reader = reader
-        self.interval = interval
+        self.interval = max(0.1, interval)
+        self.now = now
     }
 
     deinit {
@@ -95,17 +102,7 @@ final class CustomUsageStore: ObservableObject {
     func configure(_ agents: [CustomUsageAgent]) {
         guard agents != self.agents else { return }
         self.agents = agents
-        refresh()
-    }
-
-    func stop() { configure([]) }
-
-    func refresh() {
-        jobs.values.forEach { $0.cancel() }
-        jobs.removeAll()
-        alarm?.invalidate()
-        alarm = nil
-        refreshAt = nil
+        var selected: [URL: Set<UUID>] = [:]
         var current: [UUID: CustomUsageSnapshot] = [:]
         let duplicates = Dictionary(grouping: agents, by: \.id).filter { $0.value.count > 1 }
         for agent in agents {
@@ -115,54 +112,93 @@ final class CustomUsageStore: ObservableObject {
             } else if let error = agent.validationError(in: agents) {
                 current[id] = .init(message: error)
             } else if let url = agent.fileURL {
-                current[id] = .init(isRefreshing: true)
-                // A replaced job remains cancelled even if a subsequent edit reuses the same ID and URL.
-                jobs[id] = Task { [weak self, reader] in
-                    guard !Task.isCancelled else { return }
-                    let result = await reader(url)
-                    guard let self, !Task.isCancelled else { return }
-                    self.jobs[id] = nil
-                    self.snapshots[id] = result.valid(at: Date())
-                    self.schedule()
-                }
+                selected[url, default: []].insert(id)
             } else {
                 current[id] = .init(remainingPercent: agent.remainingPercent)
             }
         }
+        for (url, ids) in files {
+            guard let next = selected[url], let survivor = ids.intersection(next).first else {
+                jobs.removeValue(forKey: url)?.cancel()
+                refreshAt[url] = nil
+                continue
+            }
+            for id in next { current[id] = snapshots[survivor] }
+        }
+        files = selected
+        updateObservers()
+        reconcile(current, requested: [])
+    }
+
+    func stop() { configure([]) }
+
+    func refresh() { reconcile(snapshots, requested: Set(files.keys)) }
+
+    func refreshDue() { reconcile(snapshots, requested: []) }
+
+    private func reconcile(_ previous: [UUID: CustomUsageSnapshot], requested: Set<URL>) {
+        let date = now()
+        var current = previous
+        for (url, ids) in files {
+            let original = ids.first.flatMap { current[$0] }
+            var value = original?.valid(at: date) ?? CustomUsageSnapshot()
+            let expired = original?.updatedAt != nil && value.updatedAt == nil
+            if jobs[url] == nil && (requested.contains(url) || expired || (refreshAt[url] ?? .distantPast) <= date) {
+                refreshAt[url] = nil
+                jobs[url] = Task { [weak self, reader] in
+                    guard !Task.isCancelled else { return }
+                    let result = await reader(url)
+                    guard let self, !Task.isCancelled, let ids = self.files[url] else { return }
+                    self.jobs[url] = nil
+                    let stamp = self.now()
+                    self.refreshAt[url] = stamp.addingTimeInterval(self.interval)
+                    var next = self.snapshots
+                    for id in ids { next[id] = result.valid(at: stamp) }
+                    self.reconcile(next, requested: [])
+                }
+            }
+            value.isRefreshing = jobs[url] != nil
+            for id in ids { current[id] = value }
+        }
         if current != snapshots { snapshots = current }
-        if jobs.isEmpty {
+        schedule()
+    }
+
+    private func updateObservers() {
+        if files.isEmpty {
             for (center, token) in observers { center.removeObserver(token) }
             observers.removeAll()
             return
         }
-        if observers.isEmpty {
-            func watch(_ center: NotificationCenter, _ event: Notification.Name) {
-                let token = center.addObserver(forName: event, object: nil, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.refresh() }
-                }
-                observers.append((center, token))
+        guard observers.isEmpty else { return }
+        func watch(_ center: NotificationCenter, _ event: Notification.Name) {
+            let token = center.addObserver(forName: event, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refresh() }
             }
-            watch(.default, .NSCalendarDayChanged)
-            watch(.default, .NSSystemClockDidChange)
-            watch(.default, .NSSystemTimeZoneDidChange)
-            watch(NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification)
+            observers.append((center, token))
         }
-        refreshAt = Date().addingTimeInterval(interval)
-        schedule()
+        watch(.default, .NSCalendarDayChanged)
+        watch(.default, .NSSystemClockDidChange)
+        watch(.default, .NSSystemTimeZoneDidChange)
+        watch(NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification)
     }
 
     private func schedule() {
-        guard var next = refreshAt else { return }
+        var next = refreshAt.values.min()
         for snapshot in snapshots.values {
-            if let reset = snapshot.resetsAt { next = min(next, reset) }
-            if let stamp = snapshot.updatedAt { next = min(next, stamp.addingTimeInterval(CustomUsageFile.lifetime)) }
+            if let stamp = snapshot.updatedAt {
+                let expiry = stamp.addingTimeInterval(CustomUsageFile.lifetime)
+                next = min(next ?? expiry, expiry, snapshot.resetsAt ?? expiry)
+            }
         }
-        if alarm?.fireDate == next { return }
         alarm?.invalidate()
-        let timer = Timer(fire: next, interval: 0, repeats: false) { [weak self] timer in
+        alarm = nil
+        guard let next else { return }
+        let deadline = Date().addingTimeInterval(max(0.01, next.timeIntervalSince(now())))
+        let timer = Timer(fire: deadline, interval: 0, repeats: false) { [weak self] timer in
             MainActor.assumeIsolated {
                 guard let self, timer === self.alarm else { return }
-                self.refresh()
+                self.refreshDue()
             }
         }
         alarm = timer

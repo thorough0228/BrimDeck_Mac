@@ -14,6 +14,7 @@ enum MacDeckEntry {
             errors += MachineSample.enhancedSelfTest() + DevicePowerModel.selfTest()
                 + AgendaModel.selfTest() + WeatherModel.selfTest() + InboxModel.selfTest()
             errors += PlannerModel.selfTest() + PlannerEditor.selfTest()
+            errors += OfflineChecks.interactionChecks()
             if !errors.isEmpty {
                 for error in errors { print("FAIL: \(error)") }
                 exit(1)
@@ -29,7 +30,7 @@ enum MacDeckEntry {
             dispatchMain()
         case "--preview", "--smoke-test", "--music-smoke-test", "--transfer-smoke-test", "--system-smoke-test",
              "--today-smoke-test", "--planner-smoke-test", "--hover-smoke-test", "--navigation-smoke-test",
-             "--usage-smoke-test", "--performance-test":
+             "--usage-smoke-test", "--interaction-smoke-test", "--performance-test":
             do {
                 if arguments.first == "--preview" {
                     guard arguments.count == 2 else { throw CheckFailure("--preview requires an output directory") }
@@ -43,6 +44,8 @@ enum MacDeckEntry {
                     try OfflineChecks.navigationSmoke(waitForClick: arguments.contains("--wait-for-click"))
                 } else if arguments.first == "--hover-smoke-test" {
                     try OfflineChecks.hoverSmoke()
+                } else if arguments.first == "--interaction-smoke-test" {
+                    try OfflineChecks.interactionSmoke()
                 } else if arguments.first == "--usage-smoke-test" {
                     try OfflineChecks.usageSmoke()
                 } else if arguments.first == "--music-smoke-test" {

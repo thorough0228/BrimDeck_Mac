@@ -1,6 +1,25 @@
 import Foundation
 import Darwin
 
+/// A union of the visible windows' needs. The overview also shows power,
+/// while a second window may need the battery independently of the overview.
+struct MonitorDemand: OptionSet, Sendable {
+    let rawValue: UInt8
+    static let overview = Self(rawValue: 1 << 0)
+    static let details = Self(rawValue: 1 << 1)
+    static let battery = Self(rawValue: 1 << 2)
+    static let all: Self = [.overview, .details, .battery]
+
+    func collect(overview: () -> MachineSample,
+                 details: (inout MachineSample) -> Void,
+                 battery: (inout MachineSample) -> Void) -> MachineSample {
+        var sample = contains(.overview) ? overview() : MachineSample()
+        if contains(.details) { details(&sample) }
+        if !isDisjoint(with: [.overview, .battery]) { battery(&sample) }
+        return sample
+    }
+}
+
 /// All rates are deltas over the actual elapsed time. New devices and counters
 /// that have reset (e.g. on wake) establish a fresh baseline.
 struct MachineSample {
@@ -65,12 +84,30 @@ actor SystemMonitor {
     private var disk = MetricCache<GiBPair>(interval: 15)
     var refreshCounts: (gpu: Int, disk: Int) { (gpu.attempts, disk.attempts) }
 
-    func measure() -> MachineSample {
+    func measure(demand: MonitorDemand = .all) -> MachineSample {
+        let time = Double(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1e9
+        if !demand.contains(.overview) { last = nil }
+        return demand.collect(overview: { overview(time: time) }, details: { sample in
+            sample.uptime = time > 0 ? time : nil
+            sample.thermal = Self.thermalLabel(ProcessInfo.processInfo.thermalState)
+            let swap = Self.swapUsage()
+            sample.swapUsed = swap?.part
+            sample.swapTotal = swap?.total
+            sample.gpu = gpu.read(at: time, using: Self.gpuUsage)
+            let volume = disk.read(at: time, using: Self.dataVolume)
+            sample.diskFree = volume?.part
+            sample.diskTotal = volume?.total
+        }, battery: { sample in
+            sample.lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+            sample.readBattery()
+        })
+    }
+
+    private func overview(time: TimeInterval) -> MachineSample {
         let host = mach_host_self()
         defer { mach_port_deallocate(mach_task_self_, host) }
         // Darwin continuous time includes sleep. Long gaps invalidate CPU and link deltas.
-        let current = Counters(ticks: Self.cpuCounters(host), bytes: Self.interfaces(),
-                               time: Double(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1e9)
+        let current = Counters(ticks: Self.cpuCounters(host), bytes: Self.interfaces(), time: time)
         var sample = current.deltas(since: last)
         last = current
 
@@ -78,17 +115,6 @@ actor SystemMonitor {
         let total = Double(process.physicalMemory)
         if total > 0 { sample.capacity = total / GiBPair.bytes }
         if let used = Self.memory(host) { sample.memory = Self.memoryPercent(used: used, total: total) }
-        sample.uptime = current.time > 0 ? current.time : nil
-        sample.lowPower = process.isLowPowerModeEnabled
-        sample.thermal = Self.thermalLabel(process.thermalState)
-        let swap = Self.swapUsage()
-        sample.swapUsed = swap?.part
-        sample.swapTotal = swap?.total
-        sample.gpu = gpu.read(at: current.time, using: Self.gpuUsage)
-        let volume = disk.read(at: current.time, using: Self.dataVolume)
-        sample.diskFree = volume?.part
-        sample.diskTotal = volume?.total
-        sample.readBattery()
         return sample
     }
 

@@ -132,7 +132,7 @@ struct OfflineIntegrationTests {
         let today = iso.string(from: Date())
         let handshake = """
         read -r initLine
-        case "$initLine" in *'"version":"1.2.0"'*) ;; *) exit 1 ;; esac
+        case "$initLine" in *'"version":"1.3.0"'*) ;; *) exit 1 ;; esac
         echo '{"id":1,"result":{"userAgent":"fake-v1"}}'
         read -r ready
         read -r limits

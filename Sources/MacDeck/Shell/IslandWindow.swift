@@ -66,6 +66,7 @@ private final class IslandPanel: NSPanel {
     var closeAction: (() -> Void)?
     var menuAction: (() -> Void)?
     var hoverAction: ((Bool) -> Void)?
+    var navigationAction: ((NSEvent) -> Bool)?
 
     var demoClick: ((NSPoint) -> Void)?
 
@@ -74,7 +75,11 @@ private final class IslandPanel: NSPanel {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown && event.keyCode == 53 { closeAction?(); return }
+        if (event.type == .keyDown || event.type == .scrollWheel), navigationAction?(event) == true { return }
+        if event.type == .keyDown && event.keyCode == 53 && (firstResponder as? NSTextView)?.hasMarkedText() != true {
+            closeAction?()
+            return
+        }
         if event.type == .rightMouseDown { menuAction?(); return }
         if event.type == .leftMouseDown { demoClick?(event.locationInWindow) }
         if event.type == .leftMouseDown, let compactClick { compactClick(); return }
@@ -121,6 +126,9 @@ final class IslandWindow {
     private var speed = HoverSpeed.normal
     private var passThrough = false
     private var hidden = true
+    private(set) var temporary = false
+    private var followCompact = true
+    private var navigationScroll = NavigationScroll()
     private var suppressHover = false
     private let interactive: Bool
     private let reduceMotion: () -> Bool
@@ -164,11 +172,16 @@ final class IslandWindow {
         panel.isExcludedFromWindowsMenu = true
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenPrimary]
         panel.hoverAction = { [weak self] inside in self?.track(inside) }
-        panel.closeAction = { [weak self] in self?.collapse() }
+        panel.closeAction = { [weak self] in
+            guard let self, !self.state.showingSheet else { return }
+            if self.state.page == .notifications, let cancel = self.state.onCancelSearch { cancel() }
+            else { self.collapse() }
+        }
+        panel.navigationAction = { [weak self] event in self?.navigate(event) ?? false }
         panel.menuAction = { [weak self] in self?.state.onPreferences() }
         state.onClose = { [weak self] in self?.collapse() }
         state.onPinChange = { [weak self] in self?.updateFocus() }
-        if interactive || model.isUsagePreview { state.sheetHost = panel }
+        if interactive || model.isUsagePreview || model.isDemo { state.sheetHost = panel }
 
         surface.wantsLayer = true
         surface.layer?.masksToBounds = true
@@ -185,7 +198,7 @@ final class IslandWindow {
             surface.receive = { [weak self] board, point, operations in
                 guard let self else { return false }
                 return self.dropTarget.receive(board.pasteboardItems ?? [], at: point, operations: operations,
-                                               transfer: self.model.transfer) {
+                                               transfer: self.model.transfer, state: self.state) {
                     self.expand(pinned: false, page: .transfer)
                 }
             }
@@ -199,12 +212,14 @@ final class IslandWindow {
     }
 
     func configure(_ newLayout: DeckLayout, hover: Bool, passThrough: Bool, hidden: Bool,
-                   speed: HoverSpeed = .normal) {
+                   speed: HoverSpeed = .normal, followCompact: Bool = true) {
         hoverTask?.cancel()
         surface.clearFeedback()
         self.hover = hover
         self.speed = speed
         self.passThrough = passThrough
+        self.followCompact = followCompact
+        temporary = false
         if hidden { stop(); return }
         let changed = newLayout != layout
         let reposition = self.hidden || changed
@@ -229,15 +244,35 @@ final class IslandWindow {
         collapse(immediate: true)
     }
 
-    func expand(pinned: Bool, page: DeckPage? = nil) {
-        guard !hidden else { return }
+    /// The application's hidden preference remains true. Only the requested
+    /// display is shown, even when normal operation uses one panel per display.
+    static func presentTemporarily(_ target: IslandWindow, among windows: [IslandWindow],
+                                   on layout: DeckLayout, page: DeckPage?) {
+        guard windows.contains(where: { $0 === target }),
+              !windows.contains(where: { $0.state.showingSheet }) else { return }
+        for other in windows where other !== target && other.temporary { other.stop() }
+        if !target.temporary || target.layout != layout {
+            target.configure(layout, hover: false, passThrough: false, hidden: false)
+            target.temporary = true
+        }
+        target.expand(pinned: true, page: page)
+    }
+
+    func expand(pinned: Bool, page: DeckPage? = nil, compactPoint: CGPoint? = nil) {
+        guard !hidden, !state.showingSheet else { return }
         hoverTask?.cancel()
-        let latestWait = model.isDemo || page != nil || state.expanded || detail != nil ? nil : model.sessions.lazy
-            .filter { $0.state == .waiting }.map(\.updatedAt).max()
-        state.selectPage(requested: page, latestWait: latestWait, reopening: detail != nil)
         let opening = !state.expanded
+        if opening { state.refreshPlannerDate() }
+        if opening, detail == nil, page == nil, followCompact, !surface.highlighted,
+           let point = compactPoint, let right = layout.compactRightSide(at: point),
+           let route = model.compactRoute(right: right) {
+            state.openCompact(route, model: model)
+        } else {
+            let latestWait = model.isDemo || page != nil || state.expanded || detail != nil ? nil : model.sessions.lazy
+                .filter { $0.state == .waiting }.map(\.updatedAt).max()
+            state.selectPage(requested: page, latestWait: latestWait, reopening: detail != nil)
+        }
         if opening {
-            state.refreshPlannerDate()
             state.expanded = true
             visibilityChanged()
             panel.ignoresMouseEvents = !interactive
@@ -264,12 +299,19 @@ final class IslandWindow {
         }
         hoverTask?.cancel()
         leaveTask?.cancel()
+        navigationScroll = NavigationScroll()
+        let restoreHidden = temporary
+        if restoreHidden {
+            temporary = false
+            hidden = true
+            panel.orderOut(nil)
+        }
         let wasExpanded = state.expanded
         if wasExpanded { state.expanded = false }
         if state.pinned { state.pinned = false }
         if wasExpanded { visibilityChanged() }
         panel.ignoresMouseEvents = true
-        transition(immediate: immediate, hoverExit: hoverExit)
+        transition(immediate: immediate || restoreHidden, hoverExit: hoverExit)
     }
 
     private func updateFocus() {
@@ -285,6 +327,37 @@ final class IslandWindow {
             panel.acceptsKeyboard = false
             if state.expanded { monitorLeave() }
         }
+    }
+
+    private func navigate(_ event: NSEvent) -> Bool {
+        let ready = state.expanded && settled && !state.showingSheet && panel.attachedSheet == nil
+        let editing = (panel.firstResponder as? NSTextView)?.isEditable == true ||
+            (state.page == .notifications && state.onCancelSearch != nil)
+        let modifiers = event.modifierFlags.intersection([.control, .option, .command, .shift])
+        if event.type == .keyDown {
+            // LSUIElement has no Edit menu to dispatch Select All to a field
+            // editor. Limit it to our own key window and leave IME input alone.
+            if ready, panel.isKeyWindow, modifiers == .command, event.charactersIgnoringModifiers == "a",
+               let text = panel.firstResponder as? NSTextView, text.isEditable, !text.hasMarkedText() {
+                text.selectAll(nil)
+                return true
+            }
+            guard ready, !editing, panel.isKeyWindow, state.pinned, event.keyCode == 48,
+                  modifiers == .control || modifiers == [.control, .shift] else { return false }
+            if !event.isARepeat { state.stepPage(by: modifiers.contains(.shift) ? -1 : 1) }
+            return true
+        }
+        guard event.type == .scrollWheel else { return false }
+        let point = event.window == nil ? panel.convertPoint(fromScreen: event.locationInWindow) : event.locationInWindow
+        let allowed = ready && !editing && modifiers.isEmpty && state.navigationViews.allObjects.contains { view in
+            view.window === panel && !view.isHiddenOrHasHiddenAncestor && view.convert(view.bounds.intersection(view.visibleRect), to: nil).contains(point)
+        }
+        if let direction = navigationScroll.step(x: event.scrollingDeltaX, y: event.scrollingDeltaY,
+                precise: event.hasPreciseScrollingDeltas, phase: event.phase, momentum: event.momentumPhase,
+                time: event.timestamp, allowed: allowed) {
+            state.stepPage(by: direction)
+        }
+        return allowed
     }
 
     private func transition(immediate: Bool, hoverExit: PreviewHover? = nil) {
@@ -363,8 +436,10 @@ final class IslandWindow {
             detail = nil
             panel.ignoresMouseEvents = passThrough || hidden || !interactive
             panel.compactClick = { [weak self] in
-                guard let self, self.layout.insideCompact(self.pointer().location) else { return }
-                self.expand(pinned: true)
+                guard let self else { return }
+                let point = self.pointer().location
+                guard self.layout.insideCompact(point) else { return }
+                self.expand(pinned: true, compactPoint: point)
             }
         } else if value == 1 && state.expanded {
             panel.compactClick = nil
@@ -386,7 +461,7 @@ final class IslandWindow {
             guard let self, !self.state.expanded else { return }
             let input = self.pointer()
             guard !input.pressed, self.layout.insideCompact(input.location) else { return }
-            self.expand(pinned: false)
+            self.expand(pinned: false, compactPoint: input.location)
         }
     }
 

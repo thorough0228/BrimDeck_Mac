@@ -11,7 +11,7 @@ struct DeviceOverview: View {
                 Spacer()
                 DeviceReadButton(power: power)
             }.frame(height: 32)
-            DevicePage(sample: history.samples.last ?? history.battery, power: power)
+            DevicePage(sample: power.isDemo ? history.samples.last : history.battery, power: power)
         }
     }
 }

@@ -8,13 +8,19 @@ struct TransferPage: View {
     @State private var privacy = false
     @State private var clearing = false
 
+    init(transfer: TransferModel, state: DeckState) {
+        self.transfer = transfer
+        self.state = state
+        _privacy = State(initialValue: transfer.privacyBlocked)
+    }
+
     var body: some View {
         VStack(spacing: 10) {
             HStack(spacing: 5) {
                 section(.clipboard, "剪贴板", "doc.on.clipboard", transfer.clips.count)
                 section(.files, "文件中转", "folder", transfer.files.count)
                 Spacer(minLength: 2)
-                if transfer.section == .files && transfer.monitoring {
+                if state.transferSection == .files && transfer.monitoring {
                     Button { transfer.setMonitoring(false) } label: {
                         Label("剪贴板记录中", systemImage: "pause.circle.fill")
                             .font(.system(size: 11.5, weight: .medium))
@@ -24,8 +30,8 @@ struct TransferPage: View {
                     .accessibilityLabel("剪贴板记录中，点击暂停")
                     .help("暂停剪贴板记录")
                 }
-                if !clearing && transfer.section == .clipboard {
-                    if !privacy {
+                if !clearing && state.transferSection == .clipboard {
+                    if !privacy && !transfer.privacyBlocked {
                         TransferButton(title: "收录当前", icon: "plus", tint: Ink.mint) {
                             state.pinned = true
                             transfer.captureNow()
@@ -41,7 +47,8 @@ struct TransferPage: View {
                         .disabled(transfer.isDemo)
                         .help("仅本次运行期间记录新的复制内容")
                     }
-                    TransferButton(title: privacy ? "返回" : "隐私", icon: privacy ? "chevron.left" : "hand.raised") {
+                    TransferButton(title: privacy ? "返回" : (transfer.privacyBlocked ? "修复隐私规则" : "隐私"),
+                                   icon: privacy ? "chevron.left" : "hand.raised", tint: transfer.privacyBlocked ? Ink.amber : nil) {
                         privacy.toggle()
                     }
                 } else if !clearing {
@@ -56,7 +63,7 @@ struct TransferPage: View {
             Group {
                 if clearing {
                     clearPrompt
-                } else if transfer.section == .files {
+                } else if state.transferSection == .files {
                     ShelfPane(transfer: transfer) { clearing = true }
                 } else if privacy {
                     TransferPrivacy(transfer: transfer, state: state)
@@ -65,7 +72,7 @@ struct TransferPage: View {
                 }
             }.frame(width: 568, height: 236)
         }
-        .onChange(of: transfer.section) { _, _ in
+        .onChange(of: state.transferSection) { _, _ in
             privacy = false
             clearing = false
         }
@@ -75,9 +82,9 @@ struct TransferPage: View {
     }
 
     private func section(_ item: TransferSection, _ label: String, _ icon: String, _ count: Int) -> some View {
-        let selected = transfer.section == item
+        let selected = state.transferSection == item
         return Button {
-            transfer.section = item
+            state.transferSection = item
             clearing = false
             privacy = false
         } label: {
@@ -95,7 +102,7 @@ struct TransferPage: View {
     }
 
     private var clearPrompt: some View {
-        let clipboard = transfer.section == .clipboard
+        let clipboard = state.transferSection == .clipboard
         return VStack(spacing: 13) {
             Image(systemName: "trash").font(.system(size: 22)).foregroundStyle(Ink.red)
             Text(clipboard ? "清空剪贴板历史？" : "清空文件中转？")
@@ -150,14 +157,16 @@ struct TransferButton: View {
 }
 
 struct TransferFooter: View {
+    @ObservedObject var state: DeckState
     @ObservedObject var transfer: TransferModel
     let demo: () -> Void
 
     private var hint: String {
         if transfer.isDemo { return "演示时暂停记录和拷贝，退出后需手动重启记录" }
-        if transfer.section == .files { return "仅保存引用，移除不会删除原件" }
+        if state.transferSection == .files { return "仅保存引用，移除不会删除原件" }
+        if transfer.privacyBlocked { return "隐私规则损坏 · 收录已停用，请先修复" }
         if transfer.monitoring { return "正在记录新复制的内容 · 仅本次运行" }
-        return "自动记录已关闭 · 仅在本机内存中保存"
+        return "自动记录已关闭 · 历史仅存内存"
     }
 
     var body: some View {

@@ -5,10 +5,12 @@ struct InboxItem: Identifiable, Equatable {
     let id: String
     let title: String
     let detail: String
-    let date: Date
+    var date: Date
     var isRead: Bool
     let isSession: Bool
     var planDate: Date? = nil
+    var snoozeBefore: Date? = nil
+    var planDue: Date? = nil
 }
 
 struct PendingAlert: Identifiable, Equatable {
@@ -32,7 +34,16 @@ final class InboxModel: ObservableObject {
     private(set) var timerDeadline: Date?
     private var authorization: Task<Void, Never>?
     private var seen: [String] = []
-    private var activePlans: Set<String> = []
+    private var activePlans: [String: Date] = [:]
+    static let snoozeChoices = [5, 10, 15, 30]
+    // The planner owns the single alarm, so a wake always checks the latest
+    // occurrence, title and end time before delivering a postponed reminder.
+    var onSnooze: (() -> Void)?
+    private struct Postponement {
+        let due: Date
+        let until: Date
+    }
+    private var snoozed: [String: Postponement] = [:]
     private var stopped = false
 
     // App countdown IDs survive toggles. Each system registration gets a fresh
@@ -45,7 +56,8 @@ final class InboxModel: ObservableObject {
         var pending: [PendingAlert]
         var systemEnabled: Bool
         var status: String
-        var activePlans: Set<String>
+        var activePlans: [String: Date]
+        var snoozed: [String: Postponement]
         var deferred: Set<String> = []
     }
     private var saved: RealInbox?
@@ -79,8 +91,9 @@ final class InboxModel: ObservableObject {
         timerDeadline = nil
         if demo {
             saved = RealInbox(items: items, pending: pending, systemEnabled: systemEnabled, status: status,
-                              activePlans: activePlans)
-            activePlans = []
+                              activePlans: activePlans, snoozed: snoozed)
+            activePlans = [:]
+            snoozed = [:]
             let time = now()
             items = [
                 InboxItem(id: "sample-a", title: "Codex", detail: "待处理", date: time.addingTimeInterval(-90),
@@ -103,6 +116,7 @@ final class InboxModel: ObservableObject {
             systemEnabled = real.systemEnabled
             status = real.status
             activePlans = real.activePlans
+            snoozed = real.snoozed
             saved = nil
             reconcile()
             for alert in pending where real.deferred.contains(alert.id) { schedule(alert) }
@@ -124,7 +138,9 @@ final class InboxModel: ObservableObject {
         items = []
         pending = []
         seen = []
-        activePlans = []
+        activePlans = [:]
+        snoozed = [:]
+        onSnooze = nil
         status = ""
     }
 
@@ -145,24 +161,69 @@ final class InboxModel: ObservableObject {
 
     /// Active reminders follow occurrences. Refreshing a title keeps its read state.
     /// Closing a row suppresses it until the occurrence ends or is rescheduled.
-    func syncPlanAlerts(_ alerts: [InboxItem], demo: Bool) {
-        guard !stopped, demo == isDemo else { return }
+    @discardableResult func syncPlanAlerts(_ alerts: [InboxItem], demo: Bool) -> Date? {
+        guard !stopped, demo == isDemo else { return nil }
+        let time = now()
         let incoming = Dictionary(alerts.map { ($0.id, $0) }, uniquingKeysWith: { left, _ in left })
         var rows = items.compactMap { existing -> InboxItem? in
             guard existing.planDate != nil else { return existing }
-            guard var fresh = incoming[existing.id] else { return nil }
+            guard var fresh = incoming[existing.id], existing.planDue == fresh.planDue else { return nil }
             fresh.isRead = existing.isRead
+            fresh.date = existing.date
             return fresh
         }
-        rows.append(contentsOf: incoming.values.filter { !activePlans.contains($0.id) })
-        activePlans = Set(incoming.keys)
+        for (id, delay) in snoozed {
+            guard var row = incoming[id], row.planDue == delay.due,
+                  let limit = row.snoozeBefore, delay.until < limit, time < limit else {
+                snoozed[id] = nil
+                continue
+            }
+            if delay.until <= time {
+                row.date = delay.until
+                row.isRead = false
+                rows.append(row)
+                snoozed[id] = nil
+            }
+        }
+        // Changing only the lead time keeps the occurrence ID but creates a new alert.
+        rows.append(contentsOf: incoming.values.filter { activePlans[$0.id] != ($0.planDue ?? $0.date) })
+        activePlans = incoming.mapValues { $0.planDue ?? $0.date }
         rows.sort { $0.date == $1.date ? $0.id < $1.id : $0.date > $1.date }
         let next = Array(rows.prefix(100))
         if next != items { items = next }
+        return snoozed.values.map(\.until).min()
+    }
+
+    func canSnooze(_ id: String, minutes: Int) -> Bool {
+        guard !stopped, onSnooze != nil, Self.snoozeChoices.contains(minutes),
+              let item = items.first(where: { $0.id == id }), item.planDue != nil,
+              let limit = item.snoozeBefore else { return false }
+        return now().addingTimeInterval(Double(minutes) * 60) < limit
+    }
+
+    func snoozeUnavailableReason(_ id: String) -> String? {
+        guard items.first(where: { $0.id == id })?.planDate != nil else { return "仅日程提醒可延后" }
+        return Self.snoozeChoices.contains { canSnooze(id, minutes: $0) }
+            ? nil : "延后时间须早于本次日程结束和下次重复提醒"
+    }
+
+    @discardableResult func snooze(_ id: String, minutes: Int) -> Bool {
+        guard canSnooze(id, minutes: minutes), let item = items.first(where: { $0.id == id }),
+              let due = item.planDue, let limit = item.snoozeBefore else { return false }
+        let until = now().addingTimeInterval(Double(minutes) * 60)
+        guard until < limit else { return false }
+        snoozed[id] = Postponement(due: due, until: until)
+        remove(id)
+        onSnooze?()
+        return true
     }
 
     func markRead(_ id: String) {
         if let index = items.firstIndex(where: { $0.id == id }) { items[index].isRead = true }
+    }
+
+    func markRead(_ ids: Set<String>) {
+        items = items.map { var row = $0; if ids.contains(row.id) { row.isRead = true }; return row }
     }
 
     func markAllRead() {
@@ -170,6 +231,7 @@ final class InboxModel: ObservableObject {
     }
 
     func remove(_ id: String) { items.removeAll { $0.id == id } }
+    func remove(_ ids: Set<String>) { items.removeAll { ids.contains($0.id) } }
     func clearRead() { items.removeAll { $0.isRead } }
 
     func remind(inMinutes minutes: Int) {

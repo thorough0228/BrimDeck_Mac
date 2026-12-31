@@ -103,6 +103,15 @@ struct DeckLayout: Equatable {
         return dx * dx + dy * dy <= radius * radius
     }
 
+    /// The 78 pt content wings flank the physical cutout. A line, the gap and
+    /// transparent capsule corners do not advertise a destination.
+    func compactRightSide(at point: CGPoint) -> Bool? {
+        guard !isLine, insideCompact(point) else { return nil }
+        if point.x < compactRect.midX - gap / 2 { return false }
+        if point.x >= compactRect.midX + gap / 2 { return true }
+        return nil
+    }
+
     // The user may pause over the original hover target before travelling into the panel.
     func insideHoverPath(_ point: CGPoint) -> Bool {
         detailRect.insetBy(dx: -3, dy: -3).contains(point)

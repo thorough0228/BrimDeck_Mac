@@ -177,5 +177,86 @@ enum WeatherChecks {
         precondition(!model.isLoading && model.status.contains("频繁") && model.cities.isEmpty)
         model.stop()
         print("PASS · 离线重试、缓存过期、隐藏取消、演示隔离、清除与限频")
+        try await recentCities()
+    }
+
+    private static func recentCities() async throws {
+        let clock = TestClock()
+        clock.advance(-7200)
+        let stub = WeatherStub()
+        let model = WeatherModel(api: OpenMeteo(fetch: { url in try await stub.fetch(url) }), now: { clock.now() })
+        model.setVisible(true)
+        defer { model.stop() }
+        func select(_ id: Int) async {
+            model.search("新城")
+            await eventually { stub.replies.count == 1 }
+            stub.send(cities.replacingOccurrences(of: #""id":1"#, with: "\"" + "id\":" + String(id)))
+            await eventually { !model.isLoading }
+            model.select(model.cities.first!)
+        }
+        func send(_ value: Int) async {
+            await eventually { stub.replies.count == 1 }
+            stub.send(forecast.replacingOccurrences(of: #""2026-12-31T23:45""#, with: #""2026-12-31T21:45""#)
+                .replacingOccurrences(of: #""temperature_2m":0"#, with: "\"temperature_2m\":\(value)"))
+            await eventually { !model.isLoading }
+        }
+        await select(1)
+        await send(0)
+        let original = model.updatedAt
+        await select(5)
+        precondition(model.report == nil)
+        await send(30)
+        let requests = stub.urls.count
+        await select(1)
+        precondition(stub.urls.count == requests + 1 && !model.isLoading && stub.replies.isEmpty)
+        precondition(model.report?.temperature == 0 && model.updatedAt == original && !model.isStale)
+        clock.advance(3)
+        model.refresh()
+        await send(12)
+        precondition(model.report?.temperature == 12 && model.updatedAt == clock.now())
+        clock.advance(897)
+        await select(5)
+        precondition(model.report?.temperature == 30 && model.isStale && model.isLoading)
+        await eventually { stub.replies.count == 1 }
+        stub.fail(.timedOut)
+        await eventually { !model.isLoading }
+        precondition(model.report?.temperature == 30 && model.isStale)
+        await select(1)
+        precondition(!model.isStale && !model.isLoading && model.report?.temperature == 12)
+        clock.advance(2700)
+        await select(5)
+        precondition(model.report == nil && model.isLoading)
+        await send(15)
+        model.clear()
+        await select(5)
+        precondition(model.report == nil && model.isLoading)
+        await send(16)
+        model.setDemo(true)
+        model.setDemo(false)
+        await select(5)
+        precondition(model.report == nil && model.isLoading)
+        await send(17)
+        for id in [6, 7, 8, 9] {
+            clock.advance(61)
+            await select(id)
+            await send(1)
+        }
+        await select(5)
+        precondition(model.report == nil && model.isLoading)
+        await send(1)
+        model.stop()
+        model.setVisible(true)
+        await select(5)
+        precondition(model.report == nil && model.isLoading)
+        await send(1)
+        clock.advance(4000)
+        await select(5)
+        precondition(model.report == nil && model.isLoading)
+        await eventually { stub.replies.count == 1 }
+        model.clear()
+        stub.send(forecast)
+        try await Task.sleep(for: .milliseconds(5))
+        precondition(model.report == nil && model.city == nil)
+        print("PASS · 四城缓存、实时刷新、切回时效、容量淘汰及清除/演示/退出隔离")
     }
 }

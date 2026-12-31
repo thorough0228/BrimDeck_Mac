@@ -65,18 +65,19 @@ extension OfflineChecks {
     }
 
     static func withKeyboardPreview(page: DeckPage, label: String, usageFixture: DashboardModel? = nil,
+                                    clickThrough: Bool = false,
                                     prepare: @escaping @MainActor (DashboardModel) throws -> Void,
                                     exercise: @escaping @MainActor (IslandWindow) async throws -> Void) throws {
         let launch = KeyboardCheckLaunch(NSApplication.shared)
         defer { NotificationCenter.default.removeObserver(launch) }
         try withEventLoop { app in
             try await runKeyboardCheck(app, launch: launch, page: page, label: label,
-                                       usageFixture: usageFixture, prepare: prepare, exercise: exercise)
+                                       usageFixture: usageFixture, clickThrough: clickThrough, prepare: prepare, exercise: exercise)
         }
     }
 
     private static func runKeyboardCheck(_ app: NSApplication, launch: KeyboardCheckLaunch, page: DeckPage,
-                                         label: String, usageFixture: DashboardModel?,
+                                         label: String, usageFixture: DashboardModel?, clickThrough: Bool,
                                          prepare: @MainActor (DashboardModel) throws -> Void,
                                          exercise: @MainActor (IslandWindow) async throws -> Void) async throws {
         guard let screen = NSScreen.screens.first else { throw CheckFailure("No display available") }
@@ -87,7 +88,7 @@ extension OfflineChecks {
         else if !model.isUsagePreview || model.isDemo { throw CheckFailure("Expected isolated usage fixture") }
         try prepare(model)
         let inside = CGPoint(x: layout.detailRect.midX, y: layout.detailRect.midY)
-        let window = IslandWindow(model: model, layout: layout, interactive: usageFixture == nil,
+        let window = IslandWindow(model: model, layout: layout, interactive: usageFixture == nil && !clickThrough,
                                   pointer: { (inside, false) })
         defer { window.stop(); model.stop() }
         let activeBefore = try await launch.baseline(app)

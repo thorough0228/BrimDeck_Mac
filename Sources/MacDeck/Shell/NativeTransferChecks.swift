@@ -130,17 +130,22 @@ enum NativeTransferChecks {
         model.start()
         defer { model.stop() }
         let state = DeckState()
+        let other = DeckState()
+        other.page = .transfer
+        other.expanded = true
+        other.pinned = true
         func open() { state.page = .transfer; state.expanded = true }
         guard !compact.accepts(layout.compactRect.origin, operations: .copy),
               !expanded.accepts(layout.detailRect.origin, operations: .copy),
               !compact.accepts(detail, operations: .copy), !compact.accepts(point, operations: .move),
-              !disabled.receive(items, at: point, operations: .copy, transfer: model, open: open),
+              !disabled.receive(items, at: point, operations: .copy, transfer: model, state: state, open: open),
               model.files.isEmpty, !state.expanded else { return ["Invalid drop target accepted"] }
-        guard compact.receive(items, at: point, operations: .copy, transfer: model, open: open),
-              model.files.count == 2, model.section == .files, state.page == .transfer,
+        guard compact.receive(items, at: point, operations: .copy, transfer: model, state: state, open: open),
+              model.files.count == 2, state.transferSection == .files, state.page == .transfer,
+              other.transferSection == .clipboard, other.wantsKeyboard,
               state.expanded, !state.wantsKeyboard else { return ["Compact file drop"] }
         model.clearFiles()
-        guard expanded.receive(items, at: detail, operations: [.move, .copy], transfer: model, open: open),
+        guard expanded.receive(items, at: detail, operations: [.move, .copy], transfer: model, state: state, open: open),
               model.files.count == 2 else { return ["Expanded file drop"] }
         let ids = model.files.map(\.id)
         let resolve = { model.dragURLs(ids) }
@@ -149,7 +154,7 @@ enum NativeTransferChecks {
         try Data("替代".utf8).write(to: file)
         guard FileDragSource.validated(urls, resolve: resolve).isEmpty else { return ["Replaced file exported"] }
         model.setDemo(true)
-        guard !compact.receive(items, at: point, operations: .copy, transfer: model, open: open),
+        guard !compact.receive(items, at: point, operations: .copy, transfer: model, state: state, open: open),
               FileDragSource.validated([], resolve: resolve).isEmpty else { return ["Demo drag was enabled"] }
         return []
     }

@@ -69,7 +69,81 @@ struct TransferChecks {
         capacity()
         try shelf(root)
         try isolation(root)
+        try preferences(root)
         print("PASS · transfer model and synthetic demo, no general pasteboard or real workspace used")
+    }
+
+    private static func preferences(_ root: URL) throws {
+        var saved: Any?
+        var reads = 0
+        func fixture() -> Fixture {
+            let f = Fixture()
+            f.model.usePreferences(read: { reads += 1; return saved }, save: { saved = $0 })
+            return f
+        }
+        let demo = fixture()
+        demo.model.setDemo(true)
+        demo.model.start()
+        demo.model.setRetention(15)
+        demo.model.stop()
+        precondition(reads == 0 && saved == nil)
+
+        let first = fixture()
+        first.model.start()
+        first.board.publish(.text("private sample"))
+        first.model.captureNow()
+        first.model.toggleFavorite(first.model.clips[0].id)
+        first.model.addFiles([root])
+        first.model.setMonitoring(true)
+        first.model.excludeApp("org.example.Writer")
+        first.model.setRetention(15)
+        let data = saved as! Data
+        let keys = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        precondition(Set(keys.keys) == ["retentionMinutes", "excludedApps"])
+        first.model.setDemo(true)
+        first.model.excludeApp("org.example.demo")
+        first.model.setRetention(1440)
+        first.model.stop()
+        precondition(saved as? Data == data)
+
+        let second = fixture()
+        second.model.start()
+        precondition(second.board.touches == 0 && !second.model.monitoring && !second.model.privacyBlocked)
+        precondition(second.model.retentionMinutes == 15 && second.model.excludedApps == ["org.example.writer"])
+        precondition(second.model.clips.isEmpty && second.model.files.isEmpty)
+        second.model.captureNow()
+        precondition(second.board.captures == 0)
+        second.model.includeApp("org.example.writer")
+        second.model.stop()
+        second.model.start()
+        precondition(second.model.excludedApps.isEmpty && second.model.retentionMinutes == 15)
+        second.model.stop()
+
+        let bad: [Any] = [true, Data("bad".utf8), Data(count: 32769),
+                          Data(#"{"excludedApps":["broken"],"retentionMinutes":60}"#.utf8),
+                          Data(#"{"excludedApps":[],"retentionMinutes":0}"#.utf8)]
+        for corrupt in bad {
+            saved = corrupt
+            let broken = fixture()
+            broken.model.start()
+            broken.model.setMonitoring(true)
+            broken.model.captureNow()
+            broken.model.setRetention(1440)
+            broken.model.excludeApp("org.example.new")
+            precondition(!broken.model.monitoring && broken.board.touches == 0 && broken.model.privacyBlocked)
+            broken.model.setDemo(true)
+            precondition(!broken.model.privacyBlocked)
+            broken.model.resetPrivacyPreferences()
+            broken.model.setDemo(false)
+            precondition(broken.model.privacyBlocked)
+            broken.model.resetPrivacyPreferences()
+            precondition(!broken.model.privacyBlocked && !broken.model.monitoring && broken.board.touches == 0)
+            broken.model.stop()
+            broken.model.start()
+            precondition(!broken.model.privacyBlocked && broken.model.retentionMinutes == 60)
+            broken.model.stop()
+        }
+        print("PASS · only opt-in privacy preferences survive restart, demo isolation and fail-closed recovery")
     }
 
     private static func automaticExpiry() async throws {
@@ -383,7 +457,6 @@ struct TransferChecks {
         precondition(model.files.count >= 4 && model.clips.count >= 4 && board.touches == 0)
         model.setDemo(false)
         precondition(model.files.isEmpty && model.clips.isEmpty)
-        model.section = .files
         model.addFiles([root])
         let fileID = model.files[0].id
         model.excludeApp("org.test.Hidden")
@@ -398,7 +471,7 @@ struct TransferChecks {
         model.toggleFavorite(recent)
         let touches = board.touches, lookups = fixture.lookups
         model.setDemo(true)
-        precondition(!model.monitoring && model.section == .clipboard && model.excludedApps.isEmpty)
+        precondition(!model.monitoring && model.excludedApps.isEmpty)
         precondition(model.matches("newer", favoritesOnly: false).isEmpty && !model.files.contains { $0.id == fileID })
         model.setMonitoring(true)
         model.captureNow()
@@ -419,7 +492,7 @@ struct TransferChecks {
         fixture.date.addTimeInterval(600)
         model.expire()
         model.setDemo(false)
-        precondition(model.section == .files && model.retentionMinutes == 15 && model.excludedApps == ["org.test.hidden"])
+        precondition(model.retentionMinutes == 15 && model.excludedApps == ["org.test.hidden"])
         precondition(model.clips.count == 1 && model.clips[0].id == recent && model.clips[0].favorite)
         precondition(model.files.count == 1 && model.files[0].id == fileID && model.files[0].available)
         precondition(!model.monitoring && board.touches == touches)

@@ -38,7 +38,7 @@ check_xml() {
 }
 check_xml "$root/Distribution" '
  /installer-gui-script[
- count(product)=1 and product[@id="app.macdeck.island.pkg" and @version="1.2.0"]
+ count(product)=1 and product[@id="app.macdeck.island.pkg" and @version="1.3.0"]
  and count(options)=1 and options[@hostArchitectures="arm64" and @require-scripts="false"
      and @customize="never" and not(@allow-external-scripts="true")]
  and count(domains)=1 and domains[@enable_localSystem="true" and @enable_anywhere="false"
@@ -49,18 +49,18 @@ check_xml "$root/Distribution" '
  and count(welcome)=1 and welcome/@file="welcome.html"
  and count(conclusion)=1 and conclusion/@file="conclusion.html"
  and not(.//script or .//@script or .//scripts or .//installation-check)
- and not(.//pkg-ref[not(@id="app.macdeck.island.pkg") or @version!="1.2.0"])
+ and not(.//pkg-ref[not(@id="app.macdeck.island.pkg") or @version!="1.3.0"])
  and count(pkg-ref/must-close/app)=1 and pkg-ref/must-close/app/@id="app.macdeck.island"
  and count(.//pkg-ref[text()[normalize-space()]])=1
- and pkg-ref[@version="1.2.0" and normalize-space(.)="#MacDeck.pkg"]]'
+ and pkg-ref[@version="1.3.0" and normalize-space(.)="#MacDeck.pkg"]]'
 check_xml "$component/PackageInfo" '
- /pkg-info[@identifier="app.macdeck.island.pkg" and @version="1.2.0"
+ /pkg-info[@identifier="app.macdeck.island.pkg" and @version="1.3.0"
  and @install-location="/Applications" and @auth="root" and @relocatable="false" and @postinstall-action="none"
  and count(payload)=1 and count(bundle)=1 and not(relocate/bundle or .//scripts or .//script)
  and count(bundle-version/bundle)=1 and count(upgrade-bundle/bundle)=1 and count(strict-identifier/bundle)=1
  and not(.//bundle[not(@id="app.macdeck.island")])
  and bundle[@path="./MacDeck.app" and @id="app.macdeck.island"
- and @CFBundleShortVersionString="1.2.0" and @CFBundleVersion="12"]]'
+ and @CFBundleShortVersionString="1.3.0" and @CFBundleVersion="13"]]'
 [[ $(find "$payload" -mindepth 1 -maxdepth 1 -print) == "$app" && -d "$app" ]] || fail "载荷必须仅含 MacDeck.app"
 
 # Compare installed modes and ownership in the BOM against the expanded tree.
@@ -76,4 +76,4 @@ awk '$1=="./MacDeck.app/Contents/MacOS/MacDeck" { if ($2!="100755") exit 1; next
      $2!="40755" && $2!="100644" { exit 1 }' "$work/tree" || fail "载荷权限不符"
 diff -qr "$ref" "$app" >/dev/null || fail "应用与已验证参考版本不同"
 "$(dirname "$0")/verify-release.sh" --local "$app"
-echo 'PASS · 单组件 MacDeck.pkg 1.2.0 · /Applications/MacDeck.app · 无安装脚本 · 原版逐文件一致'
+echo 'PASS · 单组件 MacDeck.pkg 1.3.0 · /Applications/MacDeck.app · 无安装脚本 · 原版逐文件一致'

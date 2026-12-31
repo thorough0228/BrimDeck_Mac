@@ -37,6 +37,7 @@ struct NotificationsDashboard: View {
                 if inbox.unreadCount > 0 {
                     Text("\(inbox.unreadCount) 未读").foregroundStyle(Ink.amber).monospacedDigit()
                 }
+                InboxSearch(state: state)
                 Spacer()
                 BannerControl(inbox: inbox, state: state)
             }.frame(height: 32)

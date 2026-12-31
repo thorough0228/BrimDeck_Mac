@@ -11,9 +11,20 @@ struct ClipRecord: Identifiable {
     let preview: String
 }
 
+/// The only persisted transfer state. The app delegate opts in on a normal launch.
+struct TransferPreferences: Codable, Equatable {
+    let excludedApps: [String]
+    let retentionMinutes: Int
+
+    var isValid: Bool {
+        [15, 60, 1440].contains(retentionMinutes) && excludedApps.count <= 64 &&
+        Set(excludedApps).count == excludedApps.count &&
+        excludedApps.allSatisfy { TransferPolicy.bundleID($0) == $0 }
+    }
+}
+
 @MainActor
 final class TransferModel: ObservableObject {
-    @Published var section: TransferSection = .clipboard
     @Published private(set) var clips: [ClipRecord] = []
     @Published private(set) var files: [ShelfEntry] = []
     @Published private(set) var monitoring = false
@@ -21,13 +32,17 @@ final class TransferModel: ObservableObject {
     @Published private(set) var status = ""
     @Published private(set) var excludedApps: [String] = []
     @Published private(set) var retentionMinutes = 60
+    @Published private(set) var privacyBlocked = false
+    private var restoreAfterDemo = false
+    private var readPreferences: (() -> Any?)?
+    private var savePreferences: ((Data) -> Void)?
 
     private struct Session {
         var clips: [ClipRecord]
         let files: [ShelfEntry]
         let excludedApps: [String]
         let retention: Int
-        let section: TransferSection
+        let privacyBlocked: Bool
     }
 
     private let board: TransferPasteboard
@@ -65,9 +80,52 @@ final class TransferModel: ObservableObject {
         expiryTask?.cancel()
     }
 
+    func useStandardPreferences() {
+        let key = "macdeck.transfer.privacy.v1"
+        usePreferences(read: { UserDefaults.standard.object(forKey: key) },
+                       save: { UserDefaults.standard.set($0, forKey: key) })
+    }
+
+    func usePreferences(read: @escaping () -> Any?, save: @escaping (Data) -> Void) {
+        guard !started else { return }
+        readPreferences = read
+        savePreferences = save
+    }
+
+    private func restorePreferences() {
+        guard !isDemo, let stored = readPreferences?() else { return }
+        guard let data = stored as? Data, data.count <= 32768,
+              let values = try? JSONDecoder().decode(TransferPreferences.self, from: data),
+              values.isValid else {
+            privacyBlocked = true
+            status = "隐私规则损坏，已停用收录，请在隐私设置中重置"
+            return
+        }
+        excludedApps = values.excludedApps
+        retentionMinutes = values.retentionMinutes
+    }
+
+    private func persistPreferences() {
+        guard active, !privacyBlocked, let savePreferences else { return }
+        let values = TransferPreferences(excludedApps: excludedApps, retentionMinutes: retentionMinutes)
+        if let data = try? JSONEncoder().encode(values) { savePreferences(data) }
+    }
+
+    func resetPrivacyPreferences() {
+        guard active, privacyBlocked else { return }
+        stopWatching()
+        excludedApps = []
+        retentionMinutes = 60
+        privacyBlocked = false
+        persistPreferences()
+        status = "已重置隐私规则，请重新添加排除应用"
+    }
+
     func start() {
         guard !started else { return }
         started = true
+        restoreAfterDemo = isDemo
+        restorePreferences()
         // No pasteboard, foreground process or filesystem lookup at startup.
         scheduleExpiry()
     }
@@ -84,8 +142,8 @@ final class TransferModel: ObservableObject {
         clips = []
         files = []
         excludedApps = []
+        privacyBlocked = false
         retentionMinutes = 60
-        section = .clipboard
         status = ""
         isDemo = false
     }
@@ -97,12 +155,12 @@ final class TransferModel: ObservableObject {
         status = ""
         if demo {
             suspended = Session(clips: clips, files: files, excludedApps: excludedApps,
-                                retention: retentionMinutes, section: section)
+                                retention: retentionMinutes, privacyBlocked: privacyBlocked)
             clips = []
             files = []
             excludedApps = []
             retentionMinutes = 60
-            section = .clipboard
+            privacyBlocked = false
             isDemo = true
             clips = TransferDemo.clips(now: now())
             files = TransferDemo.files()
@@ -112,12 +170,13 @@ final class TransferModel: ObservableObject {
             isDemo = false
             if let session = suspended {
                 retentionMinutes = session.retention
+                privacyBlocked = session.privacyBlocked
                 excludedApps = session.excludedApps
-                section = session.section
                 clips = session.clips
                 files = session.files
             }
             suspended = nil
+            if restoreAfterDemo { restoreAfterDemo = false; restorePreferences() }
             refreshFiles()
         }
         scheduleExpiry()
@@ -154,6 +213,10 @@ final class TransferModel: ObservableObject {
     }
 
     private func allowRead(manual: Bool) -> Bool {
+        guard !privacyBlocked else {
+            status = "隐私规则损坏，已停用收录，请在隐私设置中重置"
+            return false
+        }
         switch board.access {
         case .allowed: return true
         case .manual:
@@ -264,26 +327,29 @@ final class TransferModel: ObservableObject {
     }
 
     func excludeApp(_ bundleID: String) {
-        guard active || isDemo else { return }
+        guard !privacyBlocked, active || isDemo else { return }
         guard let id = TransferPolicy.bundleID(bundleID) else { status = "请输入有效的应用 Bundle ID"; return }
         guard !TransferPolicy.excludes(id, custom: excludedApps) else { status = "该应用已排除"; return }
         guard excludedApps.count < 64 else { status = "最多排除 64 个应用"; return }
         excludedApps.append(id)
+        persistPreferences()
         status = "已排除该应用，已有记录不变"
     }
 
     func includeApp(_ bundleID: String) {
-        guard active || isDemo, let id = TransferPolicy.bundleID(bundleID) else { return }
+        guard !privacyBlocked, active || isDemo, let id = TransferPolicy.bundleID(bundleID) else { return }
         excludedApps.removeAll { $0 == id }
+        persistPreferences()
         status = "已移出排除列表"
     }
 
     // MARK: Retention also applies to favorites and the isolated real session.
 
     func setRetention(_ minutes: Int) {
-        guard active || isDemo, [15, 60, 1440].contains(minutes) else { return }
+        guard !privacyBlocked, active || isDemo, [15, 60, 1440].contains(minutes) else { return }
         expire()
         retentionMinutes = minutes
+        persistPreferences()
         expire()
         scheduleExpiry()
         status = "已按保留时间清理，含收藏"

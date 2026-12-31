@@ -31,6 +31,16 @@ enum PlannerSection: Hashable {
     case events, todos, note
 }
 
+/// The compact view derives the destination from the same content it displays.
+enum CompactRoute: Equatable {
+    case usage(index: Int)
+    case sessions
+    case notifications
+    case planner(date: Date, section: PlannerSection)
+    case weather
+    case transferFiles
+}
+
 enum SystemSection: Hashable {
     case overview, details
 }
@@ -45,6 +55,9 @@ final class DeckState: ObservableObject {
     @Published var systemSection: SystemSection = .overview
     @Published var plannerSection: PlannerSection = .events
     @Published var plannerDate: Date
+    @Published var inboxFilter = InboxFilter()
+    @Published var snoozeID: String?
+    @Published var transferSection: TransferSection = .clipboard
     @Published var hoveredPage: DeckPage?
     @Published var pinned = false {
         didSet { if pinned != oldValue { onPinChange() } }
@@ -55,8 +68,10 @@ final class DeckState: ObservableObject {
     var wantsKeyboard: Bool { expanded && pinned }
     var onPinChange: () -> Void = {}
     var onClose: () -> Void = {}
+    var onCancelSearch: (() -> Void)?
     var onPreferences: () -> Void = {}
     weak var sheetHost: NSWindow?
+    let navigationViews = NSHashTable<NSView>.weakObjects()
     private(set) var showingSheet = false
 
     private var lastWaitSeen = Date.distantPast
@@ -98,6 +113,39 @@ final class DeckState: ObservableObject {
     func reconcileUsagePages(_ agents: [UsageAgent]) {
         selectUsagePage(usagePage, count: AgentPages(agents, index: usagePage).count)
         selectUsageSettingsPage(usageSettingsPage, count: AgentPages(agents, index: usageSettingsPage, size: 3).count)
+    }
+
+    /// Moving between neighbors follows visual order, independent of ⌘1…⌘0.
+    func stepPage(by direction: Int) {
+        let order = DeckPage.navigationOrder
+        guard expanded, !showingSheet, direction == -1 || direction == 1,
+              let current = order.firstIndex(of: page), order.indices.contains(current + direction) else { return }
+        page = order[current + direction]
+    }
+
+    /// Applied before the detail host appears, only for fresh pointer opens.
+    /// An explicit page or a transition in reverse must retain its own context.
+    func openCompact(_ route: CompactRoute, model: DashboardModel) {
+        switch route {
+        case let .usage(index):
+            selectUsagePage(index, count: AgentPages(model.usageAgents, index: index).count)
+            page = .usage
+        case .sessions:
+            page = .sessions
+        case .notifications:
+            inboxFilter = InboxFilter()
+            snoozeID = nil
+            page = .notifications
+        case let .planner(date, section):
+            plannerDate = plannerCalendar.startOfDay(for: date)
+            plannerSection = section
+            page = .planner
+        case .weather:
+            page = .weather
+        case .transferFiles:
+            transferSection = .files
+            page = .transfer
+        }
     }
 
     /// Called only for an explicit edit/add action. Hover and passive updates never claim focus.

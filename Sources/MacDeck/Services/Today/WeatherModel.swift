@@ -47,7 +47,15 @@ final class WeatherModel: ObservableObject {
     private var request: Task<Void, Never>?
     private var expiry: Task<Void, Never>?
     private var attempts: [Date] = []
-    private var lastRefresh: Date?
+    private struct Entry {
+        let city: WeatherCity
+        let report: WeatherReport
+        let updatedAt: Date
+        let expiresAt: Date
+    }
+    // Most recently selected first. Exact coordinates and timezone matter even for namesakes.
+    private var recent: [Entry] = []
+    private var requests: [(WeatherCity, Date)] = []
     private var beforeSearch: String?
 
     init(api: OpenMeteo = OpenMeteo(), now: @escaping @Sendable () -> Date = { Date() }) {
@@ -81,6 +89,8 @@ final class WeatherModel: ObservableObject {
 
     func clear() {
         cancelRequest()
+        recent.removeAll()
+        requests.removeAll()
         beforeSearch = nil
         clearReport()
         cities = []
@@ -104,7 +114,7 @@ final class WeatherModel: ObservableObject {
 
     private func begin(_ message: String) -> Bool {
         let date = now()
-        attempts.removeAll { date.timeIntervalSince($0) >= 86400 }
+        attempts.removeAll { $0 > date || date.timeIntervalSince($0) >= 86400 }
         guard attempts.count < 8000, attempts.suffix(8).filter({ date.timeIntervalSince($0) < 60 }).count < 8 else {
             status = WeatherFailure.limited.message
             return false
@@ -164,12 +174,16 @@ final class WeatherModel: ObservableObject {
         if isDemo { showSample(selected); return }
         if city != selected {
             clearReport()
-            lastRefresh = nil
             city = selected
-        } else {
-            checkCache()
-            if report != nil && !isStale { status = "已使用近期预报"; return }
         }
+        if let index = recent.firstIndex(where: { $0.city == selected }) {
+            let entry = recent.remove(at: index)
+            recent.insert(entry, at: 0)
+            report = entry.report
+            updatedAt = entry.updatedAt
+        }
+        checkCache()
+        if report != nil && !isStale { status = "已使用近期预报"; return }
         refresh()
     }
 
@@ -179,19 +193,32 @@ final class WeatherModel: ObservableObject {
         if isDemo { showSample(city); return }
         guard visible, !isLoading else { return }
         checkCache()
-        if let lastRefresh, now().timeIntervalSince(lastRefresh) < 2 {
+        let date = now()
+        requests.removeAll { !(0..<2).contains(date.timeIntervalSince($0.1)) }
+        if requests.contains(where: { $0.0 == city }) {
             status = "请间隔 2 秒再刷新"
             return
         }
         guard begin("正在获取天气…") else { return }
-        lastRefresh = now()
+        requests.append((city, date))
         request = Task { [weak self, api, now] in
             do {
                 try Task.checkCancellation()
                 let result = try await api.forecast(city, now: now)
                 guard !Task.isCancelled, let self, self.city == city else { return }
+                let stamp = now()
+                var calendar = Calendar(identifier: .gregorian)
+                guard let zone = TimeZone(identifier: city.timezone) else { throw WeatherFailure.invalid }
+                calendar.timeZone = zone
+                guard let midnight = calendar.dateInterval(of: .day, for: stamp)?.end,
+                      WeatherData.dates(stamp, zone: city.timezone).first?.id == result.days.first?.id
+                else { throw WeatherFailure.invalid }
+                self.recent.removeAll { $0.city == city }
+                self.recent.insert(Entry(city: city, report: result, updatedAt: stamp,
+                                         expiresAt: min(midnight, stamp.addingTimeInterval(3600))), at: 0)
+                if self.recent.count > 4 { self.recent.removeLast() }
                 self.report = result
-                self.updatedAt = now()
+                self.updatedAt = stamp
                 self.finish(result.temperature == nil ? "当前气温暂缺" : "")
                 self.checkCache()
             } catch {
@@ -208,26 +235,26 @@ final class WeatherModel: ObservableObject {
         status = message
     }
 
-    // Only the selected city is cached. Never roll yesterday's figures onto today.
+    // Expire every entry, including inactive cities, without making a network request.
     private func checkCache() {
         expiry?.cancel()
         expiry = nil
-        guard !isDemo, let updatedAt, let city else { return }
+        guard !isDemo else { return }
         let date = now()
-        let age = date.timeIntervalSince(updatedAt)
-        guard (0..<3600).contains(age),
-              WeatherData.dates(date, zone: city.timezone).first?.id == report?.days.first?.id else {
+        recent.removeAll { date < $0.updatedAt || date >= $0.expiresAt }
+        requests.removeAll { !(0..<2).contains(date.timeIntervalSince($0.1)) }
+        var next = recent.map(\.expiresAt).min()
+        if let selected = recent.first(where: { $0.city == city }) {
+            let staleAt = selected.updatedAt.addingTimeInterval(900)
+            if isStale != (date >= staleAt) { isStale = date >= staleAt }
+            if !isStale { next = min(next ?? staleAt, staleAt) }
+        } else if report != nil {
             clearReport()
             if beforeSearch != nil { beforeSearch = "天气已过期，请刷新" }
             if !isLoading { status = "天气已过期，请刷新" }
-            return
         }
-        if isStale != (age >= 900) { isStale = age >= 900 }
-        var calendar = Calendar(identifier: .gregorian)
-        guard let zone = TimeZone(identifier: city.timezone) else { return }
-        calendar.timeZone = zone
-        let midnight = calendar.dateInterval(of: .day, for: date)?.end.timeIntervalSince(date) ?? 3600
-        let delay = max(0.05, min(midnight, (isStale ? 3600 : 900) - age))
+        guard let next else { return }
+        let delay = max(0.05, next.timeIntervalSince(date))
         expiry = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(delay), clock: .continuous) } catch { return }
             guard !Task.isCancelled else { return }

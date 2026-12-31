@@ -34,7 +34,7 @@ enum CodexSource {
 
     static func fetch(_ client: StdioClient) throws -> AIQuota {
         try client.send(["id": 1, "method": "initialize", "params": [
-            "clientInfo": ["name": "macdeck", "title": "MacDeck", "version": "1.2.0"],
+            "clientInfo": ["name": "macdeck", "title": "MacDeck", "version": "1.3.0"],
             "capabilities": ["experimentalApi": false]
         ]])
         let initialized = try client.receive()

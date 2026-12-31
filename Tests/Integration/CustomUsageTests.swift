@@ -88,7 +88,7 @@ extension OfflineIntegrationTests {
         print("PASS · selected file, multiple agents, edit, replace, refresh, deletion, size and link rejection")
 
         let gate = HeldUsage()
-        let pending = CustomUsageStore { url in await gate.wait(url) }
+        let pending = CustomUsageStore(reader: { url in await gate.wait(url) })
         let paused = CustomUsageAgent(id: manual.id, name: "My Tool", fileURL: url)
         for shouldStop in [false, true] {
             pending.configure([paused])
@@ -116,6 +116,88 @@ extension OfflineIntegrationTests {
         precondition(automatic.snapshots[file.id]?.remainingPercent == 0)
         automatic.stop()
         print("PASS · custom automatic refresh, ignored late file completions after edit and stop")
+        try await checkSourceIsolation(root)
+    }
+
+    @MainActor
+    private static func checkSourceIsolation(_ root: URL) async throws {
+        let reads = UsageReads()
+        let base = Date()
+        var clock = base
+        let store = CustomUsageStore(interval: 3600, now: { clock }, reader: { await reads.wait($0) })
+        let a = root.appendingPathComponent("a.json")
+        let b = root.appendingPathComponent("b.json")
+        let c = root.appendingPathComponent("c.json")
+        var agent = CustomUsageAgent(name: "甲", fileURL: a)
+        let alias = CustomUsageAgent(name: "甲副本", fileURL: a)
+        let other = CustomUsageAgent(name: "乙", fileURL: b)
+        var manual = CustomUsageAgent(name: "手动", remainingPercent: 1)
+        func wait(_ condition: () -> Bool) async throws {
+            for _ in 0..<100 where !condition() { try await Task.sleep(for: .milliseconds(5)) }
+            precondition(condition())
+        }
+        store.configure([agent, alias, other, manual])
+        store.refresh()
+        try await wait { reads.count == 2 }
+        reads.send(a, value: .init(remainingPercent: 0, resetsAt: base.addingTimeInterval(30), updatedAt: base))
+        try await wait { store.snapshots[alias.id]?.remainingPercent == 0 }
+        precondition(store.snapshots[agent.id]?.remainingPercent == 0)
+        manual.remainingPercent = 7
+        agent.name = "新名称"
+        store.configure([other, agent, manual, alias])
+        precondition(store.snapshots[agent.id]?.remainingPercent == 0 && store.snapshots[manual.id]?.remainingPercent == 7)
+        reads.send(b, value: .init(remainingPercent: 71, updatedAt: base))
+        try await wait { store.snapshots[other.id]?.remainingPercent == 71 }
+        precondition(reads.count == 2)
+        clock = base.addingTimeInterval(30)
+        store.refreshDue()
+        store.refreshDue()
+        try await wait { reads.count == 3 }
+        precondition(store.snapshots[agent.id]?.remainingPercent == nil && store.snapshots[alias.id]?.isRefreshing == true)
+        precondition(store.snapshots[other.id]?.remainingPercent == 71 && store.snapshots[other.id]?.isRefreshing == false)
+        reads.send(a, value: .init(remainingPercent: 82, updatedAt: clock))
+        try await wait { store.snapshots[alias.id]?.remainingPercent == 82 }
+        agent.fileURL = c
+        store.configure([agent, alias, other, manual])
+        try await wait { reads.count == 4 }
+        precondition(store.snapshots[agent.id]?.remainingPercent == nil && store.snapshots[alias.id]?.remainingPercent == 82)
+        store.configure([alias, other])
+        store.configure([alias, other, agent])
+        try await wait { reads.count == 5 }
+        reads.send(c, value: .init(remainingPercent: 0, updatedAt: clock), index: 1)
+        try await wait { store.snapshots[agent.id]?.remainingPercent == 0 }
+        reads.send(c, value: .init(remainingPercent: 98, updatedAt: clock))
+        try await Task.sleep(for: .milliseconds(5))
+        precondition(store.snapshots[agent.id]?.remainingPercent == 0)
+        clock = base.addingTimeInterval(899)
+        store.refresh()
+        store.refresh()
+        try await wait { reads.count == 8 }
+        precondition(store.snapshots[other.id]?.remainingPercent == 71 && store.snapshots[other.id]?.isRefreshing == true)
+        clock.addTimeInterval(1)
+        store.refreshDue()
+        precondition(store.snapshots[other.id]?.remainingPercent == nil && store.snapshots[other.id]?.isRefreshing == true)
+        reads.send(a, value: .init(message: "已删除"))
+        reads.send(b, value: .init(remainingPercent: 90, updatedAt: base))
+        reads.send(c, value: .init(remainingPercent: 100, updatedAt: clock))
+        try await wait { store.snapshots.values.allSatisfy { !$0.isRefreshing } }
+        precondition(reads.count == 8 && store.snapshots[alias.id]?.remainingPercent == nil)
+        precondition(store.snapshots[other.id]?.remainingPercent == nil && store.snapshots[agent.id]?.remainingPercent == 100)
+        store.stop()
+        print("PASS · coalesced URLs, unchanged sources and zero preserved, independent reset, expired in flight, cancelled ID reuse")
+    }
+}
+
+@MainActor
+private final class UsageReads {
+    private var held: [URL: [CheckedContinuation<CustomUsageSnapshot, Never>]] = [:]
+    private(set) var count = 0
+    func wait(_ url: URL) async -> CustomUsageSnapshot {
+        count += 1
+        return await withCheckedContinuation { held[url, default: []].append($0) }
+    }
+    func send(_ url: URL, value: CustomUsageSnapshot, index: Int = 0) {
+        held[url]!.remove(at: index).resume(returning: value)
     }
 }
 

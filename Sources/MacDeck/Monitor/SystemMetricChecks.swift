@@ -38,6 +38,28 @@ extension MachineSample {
         check(SystemMonitor.utilization([key: 0]) == 0 && SystemMonitor.utilization([key: 100]) == 100 &&
               SystemMonitor.utilization(["GPU Utilization %": 2.5]) == 2.5 &&
               SystemMonitor.utilization(["Renderer Utilization %": 15]) == nil, "GPU 百分比来源")
+        // These closures stand in for the expensive platform readers; a
+        // skipped group must not even invoke the corresponding reader.
+        for (request, expected) in [(MonitorDemand(), [0, 0, 0]), (.overview, [1, 0, 1]),
+                                    (.details, [0, 1, 0]), (.battery, [0, 0, 1]),
+                                    ([.details, .battery], [0, 1, 1]),
+                                    ([.details, .overview], [1, 1, 1]), (.all, [1, 1, 1])] {
+            var attempts = [0, 0, 0]
+            let sample = request.collect(overview: {
+                attempts[0] += 1
+                return MachineSample(cpu: 0, outgoing: 0)
+            }, details: { sample in
+                attempts[1] += 1
+                sample.gpu = 0
+                sample.swapUsed = 0
+            }, battery: { sample in
+                attempts[2] += 1
+                sample.battery = 0
+            })
+            check(attempts == expected && sample.cpu == (expected[0] == 1 ? 0 : nil) &&
+                  sample.gpu == (expected[1] == 1 ? 0 : nil) &&
+                  sample.battery == (expected[2] == 1 ? 0 : nil), "按需采样分组、共享电量或零值")
+        }
         var cache = MetricCache<Int>(interval: 2)
         check(cache.read(at: 0) { 1 } == 1, "首次读取")
         check(cache.read(at: 1.99) { 2 } == 1 && cache.attempts == 1, "重复读取未节流")

@@ -177,6 +177,9 @@ struct DashboardView: View {
         .onChange(of: state.plannerDate) { _, _ in
             if state.page == .planner { model.watchDashboard(state, mounted: true) }
         }
+        .onChange(of: state.systemSection) { _, _ in
+            if state.page == .system { model.watchSystem(state, true) }
+        }
         .onChange(of: state.settingsSection) { _, section in
             if section != .sources && state.addingAgent { state.addingAgent = false }
             model.watchDashboard(state, mounted: true)
@@ -221,7 +224,7 @@ struct DashboardView: View {
             if state.page == .music {
                 MusicFooter(music: model.music) { model.isDemo = true }
             } else if state.page == .transfer {
-                TransferFooter(transfer: model.transfer) { model.isDemo = true }
+                TransferFooter(state: state, transfer: model.transfer) { model.isDemo = true }
             } else if state.page == .planner {
                 PlannerFooter(planner: model.planner, agenda: model.agenda, state: state)
             } else if state.page == .weather {
@@ -396,14 +399,7 @@ private struct NavigationStyle: ButtonStyle {
 
 struct CompactView: View {
     @ObservedObject var model: DashboardModel
-    @ObservedObject private var inbox: InboxModel
     let gap: CGFloat
-
-    init(model: DashboardModel, gap: CGFloat) {
-        self.model = model
-        self.inbox = model.inbox
-        self.gap = gap
-    }
 
     static func timerDue(_ items: [InboxItem]) -> Bool {
         items.contains { !$0.isRead && !$0.isSession && $0.planDate == nil }
@@ -428,33 +424,9 @@ struct CompactView: View {
                 }
             }.frame(width: 78)
             Color.black.frame(width: gap)
-            HStack(spacing: 4) {
-                if model.isDemo {
-                    Text("演示").font(.system(size: 9, weight: .semibold)).foregroundStyle(Ink.amber)
-                    Image(systemName: "bell.fill").foregroundStyle(Ink.amber)
-                    Text("\(model.waiting)").monospacedDigit()
-                        .accessibilityLabel("\(model.waiting) 项待处理")
-                } else if model.waiting > 0 {
-                    Image(systemName: "bell.fill").foregroundStyle(Ink.amber)
-                    Text("\(model.waiting) 待处理")
-                } else if Self.timerDue(inbox.items) {
-                    Image(systemName: "alarm.fill").foregroundStyle(Ink.amber).accessibilityHidden(true)
-                    Text("时间到").fontWeight(.semibold).accessibilityLabel("计时提醒已到，请查看通知")
-                } else if let alert = inbox.items.first(where: { !$0.isRead && $0.planDate != nil }) {
-                    CompactPlan(planner: model.planner, alert: alert)
-                } else if model.low {
-                    Label("额度低", systemImage: "exclamationmark.circle").foregroundStyle(Ink.amber)
-                } else if let notice = model.notice, notice.count < 6 {
-                    Text(notice)
-                } else if model.running > 0 {
-                    Image(systemName: "waveform").foregroundStyle(Ink.mint)
-                    Text("\(model.running) 运行")
-                } else {
-                    CompactPlan(planner: model.planner)
-                }
-            }
-            .lineLimit(1).minimumScaleFactor(0.77)
-            .frame(width: 68).padding(.trailing, 10)
+            CompactStatus(model: model, inbox: model.inbox, planner: model.planner,
+                          weather: model.weather, transfer: model.transfer)
+                .frame(width: 68).padding(.trailing, 10)
         }
         .font(.system(size: 11, weight: .semibold))
         .foregroundStyle(.white)
@@ -488,31 +460,5 @@ struct CompactView: View {
         .frame(width: 20, height: 20)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(agent.name + (value.map { " 剩余 " + UsageAgent.percent($0) } ?? " 暂无额度"))
-    }
-}
-
-private struct CompactPlan: View {
-    @ObservedObject var planner: PlannerModel
-    var alert: InboxItem?
-
-    var body: some View {
-        if let alert {
-            pair("日程提醒", alert.title, tint: Ink.amber)
-        } else if let summary = planner.summary, !summary.isEmpty {
-            if let split = summary.range(of: " · ") {
-                pair(String(summary[..<split.lowerBound]), String(summary[split.upperBound...]), tint: Ink.mint)
-            } else {
-                Text(verbatim: summary).font(.system(size: 11, weight: .medium)).foregroundStyle(Ink.mint)
-            }
-        } else {
-            Text("MacDeck").font(.system(size: 11.5, weight: .semibold, design: .rounded))
-        }
-    }
-
-    private func pair(_ label: String, _ title: String, tint: Color) -> some View {
-        VStack(spacing: 0) {
-            Text(label).font(.system(size: 9.5, weight: .medium)).foregroundStyle(tint).monospacedDigit()
-            Text(verbatim: title).font(.system(size: 10.5, weight: .medium)).truncationMode(.tail)
-        }.lineLimit(1).frame(width: 65).accessibilityElement(children: .combine)
     }
 }

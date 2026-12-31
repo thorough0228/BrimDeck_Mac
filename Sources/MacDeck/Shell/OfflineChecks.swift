@@ -64,7 +64,7 @@ enum OfflineChecks {
               unstarted.power.updatedAt == nil else { throw CheckFailure("Device preview unexpectedly refreshed") }
 
         model.isDemo = true
-        model.transfer.section = .clipboard
+        state.transferSection = .clipboard
         for page in DeckPage.allCases {
             state.page = page
             try write(DetailSurface(model: model, state: state, size: DeckLayout.dashboard), name: page.rawValue)
@@ -91,8 +91,18 @@ enum OfflineChecks {
                 throw CheckFailure("Missing visible synthetic planner reminder")
             }
             state.page = .notifications
+            state.inboxFilter = InboxFilter(kind: .planner)
             try write(DetailSurface(model: alerts, state: state, size: DeckLayout.dashboard),
                       name: "notifications-planner")
+            state.inboxFilter = InboxFilter(kind: .planner)
+            state.snoozeID = alerts.inbox.items.first(where: { $0.planDate != nil })?.id
+            try write(DetailSurface(model: alerts, state: state, size: DeckLayout.dashboard),
+                      name: "notifications-snooze")
+            state.snoozeID = nil
+            state.inboxFilter = InboxFilter(kind: .sessions, query: "Codex", unreadOnly: true)
+            try write(DetailSurface(model: alerts, state: state, size: DeckLayout.dashboard),
+                      name: "notifications-filtered")
+            state.inboxFilter = InboxFilter()
         }
         guard model.power.isDemo, !model.power.devices.isEmpty else { throw CheckFailure("Missing device demo") }
         state.page = .system
@@ -100,9 +110,9 @@ enum OfflineChecks {
         try write(DetailSurface(model: model, state: state, size: DeckLayout.dashboard), name: "system-details")
         state.systemSection = .overview
         state.page = .transfer
-        model.transfer.section = .files
+        state.transferSection = .files
         try write(DetailSurface(model: model, state: state, size: DeckLayout.dashboard), name: "transfer-files")
-        model.transfer.section = .clipboard
+        state.transferSection = .clipboard
         let frame = CGRect(x: 0, y: 0, width: 1512, height: 982)
         let rect = CGRect(x: 0, y: 0, width: 1512, height: 944)
         let capsule = DeckLayout(frame: frame, visible: rect, style: .capsule)
@@ -111,6 +121,14 @@ enum OfflineChecks {
             right: CGRect(x: 852, y: 944, width: 660, height: 38), style: .automatic)
         try write(CompactSurface(model: model, layout: capsule), name: "compact")
         try write(CompactSurface(model: model, layout: notch), name: "notch")
+        for (choice, suffix) in [(CompactChoice.automatic, "automatic"), (.planner, "planner"),
+                                 (.weather, "weather"), (.transfer, "transfer"), (.unread, "unread")] {
+            let snapshot = DashboardModel()
+            snapshot.showCompactPreview(choice)
+            guard snapshot.isDemo, snapshot.compactChoice == choice else { throw CheckFailure("Invalid compact fixture") }
+            try write(CompactSurface(model: snapshot, layout: capsule), name: "compact-" + suffix)
+            try write(CompactSurface(model: snapshot, layout: notch), name: "notch-" + suffix)
+        }
         try usagePreviews(capsule: capsule) { view, name in
             try write(view, name: name)
         }
@@ -310,7 +328,6 @@ enum OfflineChecks {
         try withKeyboardPreview(page: .transfer, label: "Transfer", prepare: { model in
             let errors = NativeTransferChecks.privateBoardTest() + DashboardModel.transferBoardTest()
             guard errors.isEmpty else { throw CheckFailure(errors.joined(separator: ", ")) }
-            model.transfer.section = .clipboard
             guard model.transfer.isDemo, !model.transfer.clips.isEmpty else { throw CheckFailure("Missing demo clips") }
         }) { window in
             try await window.checkDemoSearch(waitForClick: waitForClick)

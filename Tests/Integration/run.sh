@@ -2,8 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"/../..
 # Keep parallel release builds and service test executables independent.
-mkdir -p "$PWD/.build/agent-12-C"
-work="$(mktemp -d "$PWD/.build/agent-12-C/integration.XXXXXXXX")"
+mkdir -p "$PWD/.build/agent-13-C"
+work="$(mktemp -d "$PWD/.build/agent-13-C/integration.XXXXXXXX")"
 trap 'rm -rf -- "$work"' EXIT
 swiftc -module-cache-path "$work/cache" \
   Sources/MacDeck/Integration/*.swift Sources/MacDeck/Monitor/*.swift \

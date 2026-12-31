@@ -3,7 +3,7 @@ import Combine
 
 enum SettingsRoute {
     case sources, page(DeckPage), system(SystemSection), planner(PlannerSection)
-    case transfer(TransferSection, TransferModel)
+    case transfer(TransferSection)
 
     @MainActor func open(_ state: DeckState) {
         switch self {
@@ -16,8 +16,8 @@ enum SettingsRoute {
         case .system(let section):
             state.systemSection = section
             state.page = .system
-        case .transfer(let section, let model):
-            if model.section != section { model.section = section }
+        case .transfer(let section):
+            state.transferSection = section
             state.page = .transfer
         case .planner(let section):
             state.plannerSection = section
@@ -140,11 +140,11 @@ private struct TransferFeatures: View {
         FeatureRow(name: "剪贴板", symbol: "doc.on.clipboard", tint: Ink.apricot,
                    status: "\(history) · \(transfer.clips.count) 条",
                    action: "暂停", stop: transfer.monitoring && !transfer.isDemo ? { FeatureControls.pause(transfer) } : nil) {
-            SettingsRoute.transfer(.clipboard, transfer).open(state)
+            SettingsRoute.transfer(.clipboard).open(state)
         }
         FeatureRow(name: "文件中转", symbol: "tray.2", tint: Ink.purple,
                    status: "仅存引用 · \(transfer.files.count) 项") {
-            SettingsRoute.transfer(.files, transfer).open(state)
+            SettingsRoute.transfer(.files).open(state)
         }
     }
 }

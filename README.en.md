@@ -12,8 +12,8 @@ Hover at the top of the screen to peek. Move away to close, or press <kbd>⌃</k
 
 **Inspired by [MoFeng2223 / BrimDeck](https://github.com/MoFeng2223/BrimDeck)** · Built independently for macOS with SwiftUI and AppKit
 
-[![Download the installer](https://img.shields.io/badge/PKG-Apple%20Silicon-67E3C2?style=flat-square)](https://github.com/thorough0228/BrimDeck_Mac/releases/download/V1.2.0/MacDeck-1.2.0-arm64.pkg)
-[![Release V1.2.0](https://img.shields.io/badge/Release-V1.2.0-9CB9FF?style=flat-square)](https://github.com/thorough0228/BrimDeck_Mac/releases/tag/V1.2.0)
+[![Download the installer](https://img.shields.io/badge/PKG-Apple%20Silicon-67E3C2?style=flat-square)](https://github.com/thorough0228/BrimDeck_Mac/releases/download/V1.3.0/MacDeck-1.3.0-arm64.pkg)
+[![Release V1.3.0](https://img.shields.io/badge/Release-V1.3.0-9CB9FF?style=flat-square)](https://github.com/thorough0228/BrimDeck_Mac/releases/tag/V1.3.0)
 ![macOS 14 or later](https://img.shields.io/badge/macOS-14%2B-BCABFF?style=flat-square)
 ![Simplified Chinese interface](https://img.shields.io/badge/UI-Simplified%20Chinese-FFA678?style=flat-square)
 
@@ -24,11 +24,11 @@ Hover at the top of the screen to peek. Move away to close, or press <kbd>⌃</k
   <img src="docs/images/hero.webp" width="100%" alt="MacDeck V1.2.0 expands from a capsule. Hovering reveals each icon’s name and shortcut. The pointer selects Usage, Sessions, System Monitor, Settings, Music, Transfers, Planner, Weather, Notifications, and Batteries, then moves away to collapse the panel.">
 </picture>
 
-<sub>MacDeck V1.2.0 · Hover for names and shortcuts, click to switch between ten pages · Built-in demo data · <a href="docs/images/usage.png">View still image</a></sub>
+<sub>Animation V1.2.0 · Screenshots V1.3.0 · Hover for names and shortcuts, click to switch between ten pages · Built-in demo data · <a href="docs/images/usage.png">View still image</a></sub>
 
 </div>
 
-> **V1.2.0** · Press ⌘7 for Planner, ⌘8 for Weather, and ⌘9 for Notifications. System Monitor and Batteries each have their own page. [Hover preview](docs/images/navigation-hover.png) · [Guide in Chinese](docs/Guide.md)
+> **V1.3.0** · Open pages from either side of the capsule, scroll over the toolbar to switch pages, press ⌘F to find notifications, or snooze an event reminder. [What's new](CHANGELOG.md) · [Performance and test report](docs/V1.3-Acceptance.md) · [Guide in Chinese](docs/Guide.md)
 
 ## Why MacDeck
 
@@ -48,6 +48,8 @@ Hover at the top of the screen to peek. Move away to close, or press <kbd>⌃</k
 
 Choose **MacDeck → 收起样式** in the menu bar. Automatic mode adapts to the camera cutout. You can also choose a capsule or a thin line. Keep the panel on your main display, have it follow the pointer or show it on all displays.
 
+Use **胶囊右侧内容** to show your schedule, the weather, a file count or an unread count. Waiting sessions and due reminders take priority. Hover on the left for usage or on the right to open the page for the current summary. Turn off **跟随胶囊内容打开** to keep your previous page. If the capsule is hidden, ⌃⌥D temporarily opens the panel until you close it.
+
 ### AI usage and sessions
 
 Press <kbd>⌘</kbd> <kbd>4</kbd> and choose 数据源 → 添加智能体 (Data Sources → Add Agent). One agent fills the panel. Two appear side by side, with pagination for additional agents. Alongside Codex and Claude Code, you can [enter a remaining percentage manually or link a local JSON file](docs/Integrations.md).
@@ -58,7 +60,11 @@ Press <kbd>⌘</kbd> <kbd>4</kbd> and choose 数据源 → 添加智能体 (Data
 
 - **Usage** shows remaining quota and reset times. Select a day in the Codex chart for its token count. The Claude Code card reports the current context separately.
 - **Sessions** lists tasks by status. Filter for tasks waiting on you, then choose “打开来源” to return to the original app or terminal for approvals and replies. [Connect Codex and Claude Code](docs/Integrations.md)
-- **Notifications** shows session updates and event reminders. Set a timer for 1, 5 or 15 minutes and optionally enable macOS banners.
+- **Notifications** opens with ⌘9. Press ⌘F to search by title or detail. Combine keywords, source and unread status to apply actions across matching pages. Set a 1, 5 or 15 minute timer, or snooze one event reminder for 5, 10, 15 or 30 minutes.
+
+| Filter notifications | Snooze a reminder |
+| :---: | :---: |
+| ![Unread session updates matching Codex](docs/images/notifications-filtered.png) | ![Available snooze options for one event](docs/images/notifications-snooze.png) |
 
 ### Music and transfers
 
@@ -87,26 +93,26 @@ Select a date in Planner to schedule events, [track tasks](docs/images/planner-t
 
 ## Install
 
-**Apple Silicon Mac · macOS 14 or later**　[Download MacDeck-1.2.0-arm64.pkg](https://github.com/thorough0228/BrimDeck_Mac/releases/download/V1.2.0/MacDeck-1.2.0-arm64.pkg) · [Release notes](https://github.com/thorough0228/BrimDeck_Mac/releases/tag/V1.2.0)
+**Apple Silicon Mac · macOS 14 or later**　[Download MacDeck-1.3.0-arm64.pkg](https://github.com/thorough0228/BrimDeck_Mac/releases/download/V1.3.0/MacDeck-1.3.0-arm64.pkg) · [Release notes](https://github.com/thorough0228/BrimDeck_Mac/releases/tag/V1.3.0)
 
 > [!IMPORTANT]
-> The V1.2.0 installer is unsigned and has not been notarized. The app has an ad hoc signature. If macOS blocks installation, keep its protections enabled and [build from trusted source](#build-and-test) or wait for a signed and notarized release.
+> The V1.3.0 installer is unsigned and has not been notarized. The app has an ad hoc signature. If macOS blocks installation, keep its protections enabled and [build from trusted source](#build-and-test) or wait for a signed and notarized release.
 
 1. Quit any older copy of MacDeck. If you moved the app after connecting AI tools, [remove hooks pointing to the old path](docs/Integrations.md).
 2. Double-click the downloaded `.pkg` and follow the installer.
 3. Open **MacDeck** in Applications. Look for the compact panel at the top of the screen.
 
 <details>
-<summary>Verify the V1.2.0 installer with SHA-256</summary>
+<summary>Verify the V1.3.0 installer with SHA-256</summary>
 
 Run this command in the download directory and compare the output with the digest below.
 
 ```sh
-shasum -a 256 MacDeck-1.2.0-arm64.pkg
+shasum -a 256 MacDeck-1.3.0-arm64.pkg
 ```
 
 ```text
-245a61fd446748aaefbc4107d80ec01273fa22a34889ead3469b33511bbeb554
+2cb4197c89711486eec48ef5629525497a7422c5b5ec269208929c2467164cf7
 ```
 
 </details>
@@ -119,19 +125,19 @@ shasum -a 256 MacDeck-1.2.0-arm64.pkg
 
 <p align="center"><img src="docs/images/settings-features.png" width="580" alt="Settings with the demo switch in the top right and eight feature controls"></p>
 
-**V1.2.0 shortcuts**
+**V1.3.0 shortcuts**
 
 | ⌘1 | ⌘2 | ⌘3 | ⌘4 | ⌘5 | ⌘6 | ⌘7 | ⌘8 | ⌘9 | ⌘0 |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | Usage | Sessions | Monitor | Settings | Music | Transfers | Planner | Weather | Notifications | Batteries |
 | 用量 | 会话 | 系统监控 | 设置 | 音乐 | 中转 | 计划 | 天气 | 通知 | 设备电量 |
 
-The page shortcuts work while the panel has keyboard focus. You can also navigate from **MacDeck → 打开页面** in the menu bar. [Full guide in Chinese](docs/Guide.md)
+Scroll over the icons or pin the panel and press ⌃Tab or ⌃⇧Tab to step through pages in toolbar order. Number shortcuts work while the panel has keyboard focus. You can also navigate from **MacDeck → 打开页面** in the menu bar. [Full guide in Chinese](docs/Guide.md)
 
 ## Privacy
 
 - AI connections and automatic clipboard history are off by default. The session panel receives status updates without conversation text.
-- Clipboard history and file references stay in memory and clear on quit. Favorites expire too. Pause recording before copying sensitive information.
+- MacDeck remembers your excluded apps and retention period. Automatic recording is off on every launch. Clipboard history and file references stay in memory and clear on quit. Favorites expire too. Pause recording before copying sensitive information.
 - Local events, tasks, and notes stay on this Mac. Connecting the system calendar requires full calendar access. MacDeck only reads them. Audio level analysis for external players is opt-in and saves no audio.
 - Weather requests send a search term or the selected city’s coordinates and time zone to [Open-Meteo](https://open-meteo.com/). Place names come from [GeoNames](https://www.geonames.org/). The current integration is for [non-commercial use](https://open-meteo.com/en/terms).
 
@@ -162,7 +168,7 @@ Use the Swift 6 toolchain and Apple Command Line Tools. From the repository root
 
 The built app is at `dist/MacDeck.app`. [Issue reports](https://github.com/thorough0228/BrimDeck_Mac/issues) and pull requests are welcome. Include your macOS version, chip and steps to reproduce. Redact account details, conversations and calendar entries.
 
-[Tests](docs/Guide.md#开发与验收) · [Acceptance report](docs/V1.2-Acceptance.md) · [Changelog](CHANGELOG.md) · [Roadmap](docs/Roadmap.md) · [Contributing](AGENTS.md)
+[Tests](docs/Guide.md#开发与验收) · [Acceptance report](docs/V1.3-Acceptance.md) · [Changelog](CHANGELOG.md) · [Roadmap](docs/Roadmap.md) · [Contributing](AGENTS.md)
 
 ## Credits
 

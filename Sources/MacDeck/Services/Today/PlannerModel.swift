@@ -1,11 +1,18 @@
 import AppKit
 import Combine
 
+struct PlannerSummaryTarget: Equatable {
+    enum Kind { case events, todos, note }
+    let day: Date
+    let kind: Kind
+}
+
 @MainActor
 final class PlannerModel: ObservableObject {
     @Published private(set) var isDemo = false
     @Published private(set) var status = ""
     @Published private(set) var summary: String?
+    @Published private(set) var summaryTarget: PlannerSummaryTarget?
     @Published private var book: PlanBook
     var events: [PlanEvent] { book.events }
     var todos: [PlanTodo] { book.todos }
@@ -39,6 +46,7 @@ final class PlannerModel: ObservableObject {
 
     func start(inbox: InboxModel, demo: Bool = false) {
         self.inbox = inbox
+        inbox.onSnooze = { [weak self] in self?.reconcile() }
         guard !started else { setDemo(demo); return }
         started = true
         for name in [Notification.Name.NSCalendarDayChanged, .NSSystemClockDidChange, .NSSystemTimeZoneDidChange] {
@@ -71,11 +79,13 @@ final class PlannerModel: ObservableObject {
         observers.removeAll()
         observedDay = nil
         inbox?.syncPlanAlerts([], demo: isDemo)
+        inbox?.onSnooze = nil
         inbox = nil
         store = nil
         book = PlanBook(calendar: calendar)
         isDemo = false
         summary = nil
+        summaryTarget = nil
         status = ""
     }
 
@@ -86,6 +96,7 @@ final class PlannerModel: ObservableObject {
         isDemo = demo
         status = ""
         summary = nil
+        summaryTarget = nil
         calendar.timeZone = zone()
         store = nil
         var next = PlanBook(calendar: calendar)
@@ -289,7 +300,8 @@ extension PlannerModel {
             // begun (possibly several for one series), plus one future start for the next alarm.
             let lead = Double(item.reminderMinutes ?? 0) * 60
             let range = DateInterval(start: instant, end: max(tomorrow, instant.addingTimeInterval(lead + 1)))
-            for slot in item.occurrences(in: range, calendar: calendar, includeNext: true) {
+            let slots = item.occurrences(in: range, calendar: calendar, includeNext: true)
+            for (index, slot) in slots.enumerated() {
                 schedule(slot.start)
                 schedule(slot.end)
                 if slot.start <= instant {
@@ -308,26 +320,35 @@ extension PlannerModel {
                         let detail = slot.start <= instant ? "日程进行中" : "即将开始"
                         let label = item.allDay ? "全天" : clockLabel(slot.start)
                         let day = calendar.dateComponents([.month, .day], from: slot.start)
+                        let nextDue = index + 1 < slots.count ? slots[index + 1].reminder : nil
                         reminders.append(InboxItem(id: slot.id, title: String(item.title.prefix(48)),
                             detail: "\(detail) · \(day.month!)/\(day.day!) \(label)",
-                            date: due, isRead: false, isSession: false, planDate: slot.start))
+                            date: due, isRead: false, isSession: false, planDate: slot.start,
+                            snoozeBefore: min(slot.end, nextDue ?? slot.end), planDue: due))
                     }
                 }
             }
         }
         let text: String?
+        let target: PlannerSummaryTarget?
+        let today = calendar.startOfDay(for: instant)
         if let current {
             text = "进行中 · " + String(current.event.title.prefix(16))
+            target = .init(day: today, kind: .events)
         } else if let upcoming {
             let label = upcoming.event.allDay ? "全天" : clockLabel(upcoming.start)
             text = label + " · " + String(upcoming.event.title.prefix(16))
+            target = .init(day: calendar.startOfDay(for: upcoming.start), kind: .events)
         } else if let todo = todos(on: instant).first(where: { !$0.done }) {
             text = "待办 · " + String(todo.title.prefix(16))
+            target = .init(day: today, kind: .todos)
         } else if !note(on: instant).isEmpty {
             text = "今日便签"
-        } else { text = nil }
+            target = .init(day: today, kind: .note)
+        } else { text = nil; target = nil }
+        if summaryTarget != target { summaryTarget = target }
         if summary != text { summary = text }
-        inbox?.syncPlanAlerts(reminders, demo: isDemo)
+        if let snooze = inbox?.syncPlanAlerts(reminders, demo: isDemo) { schedule(snooze) }
         if text != nil || !book.notes.isEmpty || !todos.isEmpty || waking != nil { schedule(tomorrow) }
         arm(waking)
     }

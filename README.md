@@ -12,8 +12,8 @@
 
 **灵感来源**　[MoFeng2223 / BrimDeck](https://github.com/MoFeng2223/BrimDeck) · 使用 SwiftUI 和 AppKit 独立实现的 macOS 项目
 
-[![下载安装包](https://img.shields.io/badge/PKG-Apple%20Silicon-67E3C2?style=flat-square)](https://github.com/thorough0228/BrimDeck_Mac/releases/download/V1.2.0/MacDeck-1.2.0-arm64.pkg)
-[![版本 V1.2.0](https://img.shields.io/badge/Release-V1.2.0-9CB9FF?style=flat-square)](https://github.com/thorough0228/BrimDeck_Mac/releases/tag/V1.2.0)
+[![下载安装包](https://img.shields.io/badge/PKG-Apple%20Silicon-67E3C2?style=flat-square)](https://github.com/thorough0228/BrimDeck_Mac/releases/download/V1.3.0/MacDeck-1.3.0-arm64.pkg)
+[![版本 V1.3.0](https://img.shields.io/badge/Release-V1.3.0-9CB9FF?style=flat-square)](https://github.com/thorough0228/BrimDeck_Mac/releases/tag/V1.3.0)
 ![macOS 14 及以上](https://img.shields.io/badge/macOS-14%2B-BCABFF?style=flat-square)
 ![简体中文界面](https://img.shields.io/badge/UI-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-FFA678?style=flat-square)
 
@@ -24,11 +24,11 @@
   <img src="docs/images/hero.webp" width="100%" alt="MacDeck V1.2.0 从胶囊展开。指针悬停时显示图标名称与快捷键，依次切换用量、会话、系统监控、设置、音乐、中转、计划、天气、通知、设备电量，最后移出面板，灵动岛收起。">
 </picture>
 
-<sub>MacDeck V1.2.0 · 悬停查看名称与快捷键，点击切换十个页面 · 内置演示数据 · <a href="docs/images/usage.png">查看静态图</a></sub>
+<sub>动态演示 V1.2.0 · 页面截图 V1.3.0 · 悬停查看名称与快捷键，点击切换十个页面 · 内置演示数据 · <a href="docs/images/usage.png">查看静态图</a></sub>
 
 </div>
 
-> **V1.2.0**　按 ⌘7 打开计划、⌘8 查看天气、⌘9 打开通知。系统监控和设备电量也有各自的入口。[悬停提示](docs/images/navigation-hover.png) · [完整指南](docs/Guide.md)
+> **V1.3.0**　从胶囊两侧直达对应页面，在图标栏滚动切页，按 ⌘F 搜索通知，或将单次日程提醒延后。[十项更新](CHANGELOG.md) · [性能与功能验收](docs/V1.3-Acceptance.md) · [使用指南](docs/Guide.md)
 
 ## 为什么用 MacDeck
 
@@ -48,6 +48,8 @@
 
 从菜单栏的 **MacDeck → 收起样式** 选择「跟随屏幕」「胶囊」或「细线」。跟随屏幕时，面板会给摄像头留出空间。连接多块屏幕时，可以让面板留在主屏、跟随指针或显示在全部屏幕上。
 
+在「胶囊右侧内容」选择计划、天气、中转文件数或未读数。有待处理的会话或到点提醒时，胶囊会优先提示。默认开启「跟随胶囊内容打开」，指向左侧查看用量，指向右侧打开摘要对应的页面。临时隐藏时按 ⌃⌥D 可以唤出面板，收起后自动恢复隐藏。
+
 ### AI 用量与会话
 
 按 <kbd>⌘</kbd> <kbd>4</kbd>，进入「数据源 → 添加智能体」。只启用一个时，额度卡占满用量页。两个并排，更多可翻页。除了 Codex 和 Claude Code，其他智能体可[手动填写剩余额度或关联 JSON 文件](docs/Integrations.md)。
@@ -58,7 +60,11 @@
 
 - **用量**　圆环显示剩余额度。点选 Codex 七日图中的一天查看 Token 数，Claude Code 的当前上下文单独显示。
 - **会话**　筛出待处理任务，点「打开来源」返回对应应用或终端。审批和答复在原工具里完成。[接入 Codex 和 Claude Code](docs/Integrations.md)
-- **通知**　在通知页查看日程提醒与会话动态，设置 1、5 或 15 分钟提醒。需要系统横幅时可以单独开启。
+- **通知**　按 ⌘9 进入通知页，按 ⌘F 搜索标题和详情。按来源、关键词和未读状态组合筛选，批量操作只处理所有匹配页中的消息。可以设置 1、5 或 15 分钟计时，或将单次日程提醒延后 5、10、15 或 30 分钟。
+
+| 组合筛选 | 日程稍后提醒 |
+| :---: | :---: |
+| ![筛选未读的 Codex 会话消息](docs/images/notifications-filtered.png) | ![单次日程提醒可选的延后时间](docs/images/notifications-snooze.png) |
 
 ### 音乐与中转
 
@@ -87,26 +93,26 @@
 
 ## 安装
 
-**Apple Silicon Mac · macOS 14 或更高版本**　[下载 MacDeck-1.2.0-arm64.pkg](https://github.com/thorough0228/BrimDeck_Mac/releases/download/V1.2.0/MacDeck-1.2.0-arm64.pkg) · [查看发布说明](https://github.com/thorough0228/BrimDeck_Mac/releases/tag/V1.2.0)
+**Apple Silicon Mac · macOS 14 或更高版本**　[下载 MacDeck-1.3.0-arm64.pkg](https://github.com/thorough0228/BrimDeck_Mac/releases/download/V1.3.0/MacDeck-1.3.0-arm64.pkg) · [查看发布说明](https://github.com/thorough0228/BrimDeck_Mac/releases/tag/V1.3.0)
 
 > [!IMPORTANT]
-> V1.2.0 的安装包未签名、未公证，应用使用本地临时签名。若 macOS 拦截安装，请保留系统安全保护，选择[从可信源码构建](#开发与验收)或等待签名和公证后的版本。
+> V1.3.0 的安装包未签名、未公证，应用使用本地临时签名。若 macOS 拦截安装，请保留系统安全保护，选择[从可信源码构建](#开发与验收)或等待签名和公证后的版本。
 
-1. 退出旧版 MacDeck。若之前移动过应用并接入 AI 工具，先[移除指向旧位置的钩子](docs/Integrations.md)。
+1. 先保存仍需使用的临时内容，再退出旧版 MacDeck。若之前移动过应用并接入 AI 工具，先[移除指向旧位置的钩子](docs/Integrations.md)。
 2. 双击下载的 `.pkg`，按照安装器提示完成安装。
 3. 在 Finder 的「应用程序」中打开 **MacDeck**，屏幕顶部会出现收起的面板。
 
 <details>
-<summary>核对 V1.2.0 安装包的 SHA-256</summary>
+<summary>核对 V1.3.0 安装包的 SHA-256</summary>
 
 在下载目录运行以下命令，核对输出与下方校验值。
 
 ```sh
-shasum -a 256 MacDeck-1.2.0-arm64.pkg
+shasum -a 256 MacDeck-1.3.0-arm64.pkg
 ```
 
 ```text
-245a61fd446748aaefbc4107d80ec01273fa22a34889ead3469b33511bbeb554
+2cb4197c89711486eec48ef5629525497a7422c5b5ec269208929c2467164cf7
 ```
 
 </details>
@@ -119,18 +125,18 @@ shasum -a 256 MacDeck-1.2.0-arm64.pkg
 
 <p align="center"><img src="docs/images/settings-features.png" width="580" alt="设置中的功能列表，右上角是演示模式开关"></p>
 
-**V1.2.0 快捷键**
+**V1.3.0 快捷键**
 
 | ⌘1 | ⌘2 | ⌘3 | ⌘4 | ⌘5 | ⌘6 | ⌘7 | ⌘8 | ⌘9 | ⌘0 |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | 用量 | 会话 | 系统监控 | 设置 | 音乐 | 中转 | 计划 | 天气 | 通知 | 设备电量 |
 
-页面快捷键在面板获得焦点后生效。也可以从菜单栏的 **MacDeck → 打开页面** 直接跳转。[完整使用指南](docs/Guide.md)
+在顶部图标栏滚动即可切页。固定面板后，按 ⌃Tab 或 ⌃⇧Tab 沿图标顺序前进或后退。数字快捷键在面板获得焦点后生效。也可以从菜单栏的 **MacDeck → 打开页面** 直接跳转。[完整使用指南](docs/Guide.md)
 
 ## 隐私
 
 - AI 接入和剪贴板自动记录默认关闭。会话面板接收状态信息，不接收对话正文。
-- 剪贴板历史和文件引用只保存在内存里，退出即清空。收藏也会过期，复制敏感信息前请暂停记录。
+- 剪贴板只记住排除应用和保留时长。每次启动均关闭自动记录，历史和文件引用只保存在内存里，退出即清空。收藏也会过期，复制敏感信息前请暂停记录。
 - 日程、待办、每日便签保存在本机。另行连接系统日历时 macOS 会要求完全访问，MacDeck 只读取日程。外部播放器的音量分析单独授权，音频不会保存。
 - 天气查询会把搜索词或所选城市的坐标和时区发送给 [Open-Meteo](https://open-meteo.com/)。地名数据来自 [GeoNames](https://www.geonames.org/)，当前接入供[非商业使用](https://open-meteo.com/en/terms)。
 
@@ -161,7 +167,7 @@ shasum -a 256 MacDeck-1.2.0-arm64.pkg
 
 生成的应用位于 `dist/MacDeck.app`。欢迎通过 [Issues](https://github.com/thorough0228/BrimDeck_Mac/issues) 反馈问题或提交 Pull Request。反馈时请注明系统版本、芯片型号和复现步骤，隐去账号、会话内容和私人日程。
 
-[测试命令](docs/Guide.md#开发与验收) · [验收报告](docs/V1.2-Acceptance.md) · [版本记录](CHANGELOG.md) · [路线图](docs/Roadmap.md) · [协作规范](AGENTS.md)
+[测试命令](docs/Guide.md#开发与验收) · [验收报告](docs/V1.3-Acceptance.md) · [版本记录](CHANGELOG.md) · [路线图](docs/Roadmap.md) · [协作规范](AGENTS.md)
 
 ## 致谢
 

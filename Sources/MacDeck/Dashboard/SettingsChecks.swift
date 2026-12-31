@@ -52,8 +52,10 @@ enum SettingsChecks {
             if left.page != .system || left.systemSection != section { failures.append("系统跳转失败") }
         }
         for section in [TransferSection.files, .clipboard] {
-            SettingsRoute.transfer(section, transfer).open(left)
-            if left.page != .transfer || model.transfer.section != section { failures.append("中转跳转失败") }
+            SettingsRoute.transfer(section).open(left)
+            if left.page != .transfer || left.transferSection != section || right.transferSection != .clipboard {
+                failures.append("中转跳转失败或影响另一屏界面")
+            }
         }
         for section in [PlannerSection.note, .todos, .events] {
             SettingsRoute.planner(section).open(left)
@@ -83,7 +85,49 @@ enum SettingsChecks {
         if model.sources != stored || !transfer.clips.isEmpty || transfer.monitoring || !agenda.events.isEmpty {
             failures.append("退出演示后残留模拟内容或修改原有开关")
         }
-        return failures + calendarChecks() + usageChecks() + plannerChecks()
+        return failures + calendarChecks() + usageChecks() + plannerChecks() + compactChecks()
+    }
+
+    private static func compactChecks() -> [String] {
+        let model = DashboardModel()
+        defer { model.stop() }
+        var failures: [String] = []
+        model.compactChoice = .transfer
+        model.sources.customAgents = [CustomUsageAgent(name: "One", remainingPercent: 70),
+                                      CustomUsageAgent(name: "Two", remainingPercent: 40),
+                                      CustomUsageAgent(name: "Three", remainingPercent: 0)]
+        if model.compactRoute(right: false) != .usage(index: 0) ||
+            model.compactRoute(right: true) != .usage(index: 1) {
+            failures.append("收起左侧或第三项低额度未定位正确用量页")
+        }
+        model.sources.customAgents.removeLast()
+        if model.compactRoute(right: true) != nil { failures.append("文件和消息均为空时未恢复默认标志") }
+        model.showCompactPreview(.automatic)
+        if model.compactRoute(right: true) != .sessions { failures.append("自动演示未显示待处理会话") }
+        for (choice, target) in [(CompactChoice.weather, CompactRoute.weather), (.transfer, .transferFiles),
+                                  (.unread, .notifications)] {
+            model.compactChoice = choice
+            if model.compactRoute(right: true) != target { failures.append("收起选项和定位不一致") }
+        }
+        model.compactChoice = .planner
+        if case .planner(_, .events) = model.compactRoute(right: true) {} else {
+            failures.append("演示计划未映射到日程")
+        }
+        if CompactSummary.weather(model.weather.report, stale: true) != nil {
+            failures.append("收起状态仍展示过期天气")
+        }
+        model.isDemo = false
+        if model.compactChoice != .transfer || model.compactRoute(right: true) != nil {
+            failures.append("演示修改了真实收起偏好或残留样本")
+        }
+        let next = Date(timeIntervalSince1970: 1_800_000_000)
+        let note = CompactSummary.plan("敏感便签正文", target: .init(day: next, kind: .note))
+        let todo = CompactSummary.plan("待办 · 带回资料", target: .init(day: next, kind: .todos))
+        if note?.title != "今日便签" || note?.route != .planner(date: next, section: .note) ||
+            todo?.route != .planner(date: next, section: .todos) {
+            failures.append("便签隐私或计划子页映射异常")
+        }
+        return failures
     }
 
     private static func plannerChecks() -> [String] {

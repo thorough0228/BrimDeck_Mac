@@ -3,7 +3,7 @@
 set -euo pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C
 cd "$(dirname "$0")/../.."
-work="$PWD/.build/agent-12-C"
+work="$PWD/.build/agent-13-C"
 mkdir -p "$work/cache"
 fixture="$(mktemp -d "$work/release.XXXXXXXX")"
 trap 'rm -rf -- "$fixture"' EXIT

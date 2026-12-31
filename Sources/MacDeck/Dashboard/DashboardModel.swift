@@ -41,6 +41,15 @@ final class DashboardModel: ObservableObject {
     private var batteryTask: Task<Void, Never>?
     private let musicPanels = NSHashTable<DeckState>.weakObjects()
     private var musicVisible = false
+    private static let compactKey = "macdeck.compact.right.v1"
+    private var realChoice: CompactChoice = .automatic
+    @Published var compactChoice: CompactChoice = .automatic {
+        didSet {
+            guard !isDemo, compactChoice != realChoice else { return }
+            realChoice = compactChoice
+            if started { UserDefaults.standard.set(compactChoice.rawValue, forKey: Self.compactKey) }
+        }
+    }
 
     @Published var sources = DataSources() {
         didSet {
@@ -63,6 +72,7 @@ final class DashboardModel: ObservableObject {
         }
         didSet {
             guard isDemo != oldValue else { return }
+            compactChoice = isDemo ? .automatic : realChoice
             transfer.setDemo(isDemo)
             music.setDemo(isDemo)
             power.setVisible(false)
@@ -96,9 +106,13 @@ final class DashboardModel: ObservableObject {
     private var hub: IntegrationHub?
     private var monitorTask: Task<Void, Never>?
     private var samplingEpoch: UInt64 = 0
-    private var makeSampler: () -> () async -> MachineSample = {
+    private typealias Sampler = (MonitorDemand) async -> MachineSample
+    private var samplingDemand: MonitorDemand = []
+    private var lastSampleDemand: MonitorDemand = []
+    private var sampler: Sampler?
+    private var makeSampler: () -> Sampler = {
         let monitor = SystemMonitor()
-        return { await monitor.measure() }
+        return { await monitor.measure(demand: $0) }
     }
     private var clock = DashboardClock()
     private var clockDeadline: Date?
@@ -123,6 +137,10 @@ final class DashboardModel: ObservableObject {
 
     func start() {
         guard !started, !isUsagePreview else { return }
+        if !isDemo {
+            compactChoice = UserDefaults.standard.string(forKey: Self.compactKey)
+                .flatMap(CompactChoice.init(rawValue:)) ?? .automatic
+        }
         if !isDemo, let data = UserDefaults.standard.data(forKey: Self.sourceKey),
            let stored = try? JSONDecoder().decode(DataSources.self, from: data) { sources = stored }
         started = true
@@ -248,31 +266,52 @@ final class DashboardModel: ObservableObject {
         updateSampling()
     }
 
-    private var expandedSystemPanels: [DeckState] {
-        guard started, visible, sources.monitor || isDemo else { return [] }
-        return systemPanels.allObjects.filter { $0.expanded && $0.page == .system }
+    private var currentDemand: MonitorDemand {
+        guard started, visible, !isDemo, sources.monitor else { return [] }
+        var demand: MonitorDemand = []
+        var devices = false
+        for panel in systemPanels.allObjects where panel.expanded {
+            if panel.page == .system {
+                demand.insert(panel.systemSection == .overview ? .overview : .details)
+            } else if panel.page == .devices { devices = true }
+        }
+        // Overview already includes the battery. A standalone devices page
+        // keeps its slower battery-only cadence, even when monitoring is off.
+        if devices && demand == .details { demand.insert(.battery) }
+        return demand
     }
 
     private func updateSampling() {
-        let panels = expandedSystemPanels
         let devices = started && visible && systemPanels.allObjects.contains { $0.expanded && $0.page == .devices }
+        let demand = currentDemand
         if powerVisible != devices {
             powerVisible = devices
             power.setVisible(devices)
+            if devices && lastSampleDemand.contains(.overview), let previous = history.last {
+                systemHistory.battery = previous
+            }
         }
-        let active = !panels.isEmpty && !isDemo
+        let active = !demand.isEmpty
         updateBattery(needed: devices && !isDemo && !active)
         if active != sampling { sampling = active }
-        guard active else {
+        if demand != samplingDemand {
+            samplingDemand = demand
             samplingEpoch &+= 1
             monitorTask?.cancel()
             monitorTask = nil
+        }
+        guard active else {
+            sampler = nil
+            lastSampleDemand = []
             if !isDemo && !history.isEmpty { history.removeAll() }
             return
         }
         guard monitorTask == nil else { return }
         let epoch = samplingEpoch
-        let measure = makeSampler()
+        // Keep the same actor (counters, GPU and volume caches) while any
+        // monitor page remains open. Wake immediately on a demand change.
+        let measure = sampler ?? makeSampler()
+        sampler = measure
         monitorTask = Task { [weak self] in
             defer {
                 // A panel may disappear before SwiftUI delivers its change callback.
@@ -282,7 +321,7 @@ final class DashboardModel: ObservableObject {
                 }
             }
             while !Task.isCancelled, self?.shouldSample(epoch) == true {
-                let sample = await measure()
+                let sample = await measure(demand)
                 guard !Task.isCancelled, self?.append(sample, epoch: epoch) == true else { return }
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
             }
@@ -299,7 +338,8 @@ final class DashboardModel: ObservableObject {
             return
         }
         guard batteryTask == nil else { return }
-        if let previous = history.last { systemHistory.battery = previous }
+        if lastSampleDemand.contains(.overview) || lastSampleDemand.contains(.battery),
+           let previous = history.last { systemHistory.battery = previous }
         batteryTask = Task { [weak self] in
             while !Task.isCancelled, self?.powerVisible == true {
                 let sample = await Self.batteryReading()
@@ -318,11 +358,13 @@ final class DashboardModel: ObservableObject {
     }
 
     private func shouldSample(_ epoch: UInt64) -> Bool {
-        epoch == samplingEpoch && !isDemo && !expandedSystemPanels.isEmpty
+        epoch == samplingEpoch && !samplingDemand.isEmpty && currentDemand == samplingDemand
     }
 
     private func append(_ sample: MachineSample, epoch: UInt64) -> Bool {
         guard shouldSample(epoch) else { return false }
+        lastSampleDemand = samplingDemand
+        if powerVisible { systemHistory.battery = sample }
         var updated = Array(history.suffix(59))
         updated.append(sample)
         history = updated
@@ -422,8 +464,10 @@ final class DashboardModel: ObservableObject {
         guard let quota = quotas[p] else { return false }
         return now.timeIntervalSince(quota.updatedAt) >= 900
     }
-    var low: Bool {
-        usageAgents.contains { agent in
+    var low: Bool { lowAgentIndex != nil }
+
+    var lowAgentIndex: Int? {
+        usageAgents.firstIndex { agent in
             if case let .builtin(provider) = agent {
                 return !stale(provider) && windows(provider).contains { $0.remainingPercent <= 10 }
             }
@@ -461,6 +505,12 @@ final class DashboardModel: ObservableObject {
     }
 
     // Offline-only page arrangements. These snapshots never start a live source.
+    func showCompactPreview(_ choice: CompactChoice) {
+        guard !started else { return }
+        isDemo = true
+        compactChoice = choice
+    }
+
     func showUsagePreview(_ preset: UsagePreview) {
         guard !started else { return }
         isUsagePreview = true
@@ -562,7 +612,7 @@ final class DashboardModel: ObservableObject {
         var samplers = 0
         model.makeSampler = {
             samplers += 1
-            return { MachineSample.fixture(0) }
+            return { _ in MachineSample.fixture(0) }
         }
         // Exercise visibility transitions synchronously without defaults, hub or device reads.
         model.setVisible(true)
@@ -572,7 +622,7 @@ final class DashboardModel: ObservableObject {
         model.started = true
         model.setVisible(true)
         let epoch = model.samplingEpoch
-        if samplers != 1 || model.powerVisible || !model.shouldSample(epoch) {
+        if samplers != 1 || model.powerVisible || !model.shouldSample(epoch) || model.samplingDemand != .overview {
             failures.append("收起的设备页影响了另一屏的概览")
         }
         left.expanded = true
@@ -585,13 +635,15 @@ final class DashboardModel: ObservableObject {
         left.expanded = false
         right.systemSection = .details
         model.watchSystem(right, true)
-        if model.powerVisible || !model.shouldSample(epoch) || left.page != .devices {
+        let detailEpoch = model.samplingEpoch
+        if model.powerVisible || model.shouldSample(epoch) || model.samplingDemand != .details ||
+            !model.shouldSample(detailEpoch) || left.page != .devices || model.append(.fixture(3), epoch: epoch) {
             failures.append("离开设备页后未清理或子页状态串屏")
         }
         var broadcasts = 0, historyUpdates = 0
         let parent = model.objectWillChange.sink { broadcasts += 1 }
         let child = model.systemHistory.objectWillChange.sink { historyUpdates += 1 }
-        for i in 0..<60 { _ = model.append(.fixture(i), epoch: epoch) }
+        for i in 0..<60 { _ = model.append(.fixture(i), epoch: detailEpoch) }
         parent.cancel()
         child.cancel()
         if broadcasts != 0 || historyUpdates != 60 || model.history.count != 60 || !model.sampling {
@@ -599,6 +651,19 @@ final class DashboardModel: ObservableObject {
         }
         left.expanded = true
         model.watchSystem(left, true)
+        if samplers != 1 || model.batteryTask != nil || model.samplingDemand != [.details, .battery] ||
+            model.append(.fixture(3), epoch: detailEpoch) || !model.append(.fixture(0), epoch: model.samplingEpoch) {
+            failures.append("详情和设备未共享最小采样范围或误接收过期结果")
+        }
+        let third = DeckState()
+        third.page = .system
+        third.expanded = true
+        model.watchSystem(third, true)
+        if model.samplingDemand != [.details, .overview] || samplers != 1 {
+            failures.append("多屏查看概览及详情未按需合并")
+        }
+        third.expanded = false
+        model.watchSystem(third, false)
         right.page = .settings
         model.watchSystem(right, false)
         if model.monitorTask != nil || !model.history.isEmpty || model.shouldSample(epoch) {
@@ -690,10 +755,28 @@ final class DashboardModel: ObservableObject {
             || CompactView.timerDue(box.items) {
             failures.append("会话通知去重、筛选或文案异常")
         }
+        model.compactChoice = .weather
+        if model.compactRoute(right: true) != .notifications || model.weather.isLoading {
+            failures.append("无天气缓存时未自动回退或自行请求天气")
+        }
+        let day = AgendaDisplay.calendar.startOfDay(for: clock)
+        let plan = InboxItem(id: "plan-preview", title: "演示日程", detail: "即将开始", date: clock,
+                             isRead: false, isSession: false, planDate: day)
+        box.syncPlanAlerts([plan], demo: false)
+        if model.compactRoute(right: true) != .planner(date: day, section: .events) || box.unreadCount != 5 {
+            failures.append("日程提醒定位或仅悬停误标已读")
+        }
         box.remind(inMinutes: 1)
         clock.addTimeInterval(61)
         box.setVisible(true)
-        if !CompactView.timerDue(box.items) || box.systemEnabled { failures.append("到时提示未出现") }
+        if !CompactView.timerDue(box.items) || box.systemEnabled || model.compactRoute(right: true) != .notifications {
+            failures.append("计时到点未优先显示或定位通知页")
+        }
+        model.sessions = rows
+        if model.compactRoute(right: true) != .sessions || box.unreadCount != 6 {
+            failures.append("待处理会话未优先或悬停修改了通知")
+        }
+        model.sessions = []
         box.markAllRead()
         if CompactView.timerDue(box.items) { failures.append("已读提醒仍显示在收起面板") }
         let a = DeckState(), b = DeckState()
@@ -787,6 +870,7 @@ final class DashboardModel: ObservableObject {
     static func selfTest() -> [String] {
         var failures: [String] = []
         failures += SettingsChecks.run()
+        failures += InboxChecks.run()
         failures += clockTest()
         failures += systemPanelTest()
         failures += companionPanelTest()

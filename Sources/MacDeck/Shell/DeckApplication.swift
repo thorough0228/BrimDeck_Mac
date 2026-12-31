@@ -56,7 +56,7 @@ final class DeckApplication: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        defaults.register(defaults: ["shell.hover": true])
+        defaults.register(defaults: ["shell.hover": true, "shell.followCompact": true])
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         let image = NSImage(systemSymbolName: "rectangle.topthird.inset.filled", accessibilityDescription: "MacDeck")
             ?? NSImage(systemSymbolName: "gauge.medium", accessibilityDescription: "MacDeck")
@@ -67,6 +67,7 @@ final class DeckApplication: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         statusItem.menu = menu
         shortcutReady = shortcut.register { [weak self] in self?.toggleSheet() }
+        model.transfer.useStandardPreferences()
         model.start()
         rebuildPanels()
         let workspace = NSWorkspace.shared.notificationCenter
@@ -161,9 +162,11 @@ final class DeckApplication: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func configure(_ panel: IslandWindow, on screen: NSScreen) {
+        if hidden && panel.temporary { return }
         panel.configure(DeckLayout(screen: screen, style: style),
                         hover: defaults.bool(forKey: "shell.hover"),
-                        passThrough: defaults.bool(forKey: "shell.passThrough"), hidden: hidden, speed: speed)
+                        passThrough: defaults.bool(forKey: "shell.passThrough"), hidden: hidden, speed: speed,
+                        followCompact: defaults.bool(forKey: "shell.followCompact"))
     }
 
     private func followPointer(at point: CGPoint = NSEvent.mouseLocation) {
@@ -174,15 +177,22 @@ final class DeckApplication: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func toggleSheet(_ page: DeckPage? = nil, sources: Bool = false) {
-        if hidden { hidden = false; configurePanels() }
-        if policy == .pointer { followPointer() }
-        let index = screens.firstIndex { $0.frame.contains(NSEvent.mouseLocation) } ?? 0
+        let pointer = NSEvent.mouseLocation
+        if hidden, let temporary = panels.first(where: { $0.temporary }) {
+            guard !temporary.state.showingSheet else { return }
+            if page == nil { temporary.collapse(); return }
+        }
+        if !hidden && policy == .pointer { followPointer(at: pointer) }
+        let index = screens.firstIndex { $0.frame.contains(pointer) } ?? 0
         guard panels.indices.contains(index) else { return }
         let panel = panels[index]
         guard !panel.state.showingSheet else { return }
         if sources && panel.state.settingsSection != .sources { panel.state.settingsSection = .sources }
         if sources && panel.state.addingAgent { panel.state.addingAgent = false }
-        if page == nil && panel.state.expanded { panel.collapse() }
+        if hidden, let screen = displays.first(where: { $0.frame.contains(pointer) }) ?? screens.first {
+            let layout = DeckLayout(screen: screen, style: style)
+            IslandWindow.presentTemporarily(panel, among: panels, on: layout, page: page)
+        } else if page == nil && panel.state.expanded { panel.collapse() }
         else { panel.expand(pinned: true, page: page) }
     }
 
@@ -213,8 +223,8 @@ final class DeckApplication: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.2.0"
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "12"
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.3.0"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "13"
         menu.addItem(withTitle: "MacDeck   \(version) (\(build))", action: nil, keyEquivalent: "")
         let hint = shortcutReady ? "展开或收起面板    ⌃⌥D" : "展开或收起面板（⌃⌥D 不可用）"
         menu.addItem(MenuCommand(hint) { [weak self] in self?.toggleSheet() })
@@ -243,6 +253,16 @@ final class DeckApplication: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         appearance.submenu = sub
         menu.addItem(appearance)
+        let summary = NSMenuItem(title: "胶囊右侧内容", action: nil, keyEquivalent: "")
+        let choices = NSMenu()
+        for value in CompactChoice.allCases {
+            choices.addItem(MenuCommand(value.rawValue, checked: value == model.compactChoice) { [weak self] in
+                self?.model.compactChoice = value
+            })
+        }
+        summary.submenu = choices
+        menu.addItem(summary)
+        menu.addItem(option("跟随胶囊内容打开", "shell.followCompact"))
         menu.addItem(option("悬停展开", "shell.hover"))
         let response = NSMenuItem(title: "悬停响应速度", action: nil, keyEquivalent: "")
         let speeds = NSMenu()

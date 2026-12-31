@@ -16,14 +16,14 @@ struct FileDropTarget {
 
     @MainActor
     func receive(_ items: @autoclosure () -> [NSPasteboardItem], at point: CGPoint, operations: NSDragOperation,
-                 transfer: TransferModel, open: () -> Void) -> Bool {
+                 transfer: TransferModel, state: DeckState, open: () -> Void) -> Bool {
         guard accepts(point, operations: operations), !transfer.isDemo else { return false }
         let urls = TransferBoard.droppedFiles(from: items())
         guard !urls.isEmpty else { return false }
         transfer.addFiles(urls)
         let requested = Set(urls.map { $0.standardized.path })
         guard transfer.files.contains(where: { $0.available && requested.contains($0.url.path) }) else { return false }
-        transfer.section = .files
+        state.transferSection = .files
         open()
         return true
     }

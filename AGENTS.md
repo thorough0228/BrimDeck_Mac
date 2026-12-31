@@ -78,6 +78,7 @@ MacDeck 使用 SwiftPM、SwiftUI、AppKit，目标 macOS 14 及以上，优先 A
 | 界面预览 | `dist/MacDeck.app/Contents/MacOS/MacDeck --preview .build/previews` | 检查实际图片，覆盖收起、展开、空状态和演示态 |
 | 窗口验收 | `dist/MacDeck.app/Contents/MacOS/MacDeck --smoke-test` | 会短暂显示测试窗口，检查开合、焦点、穿透和隐藏 |
 | 顶部悬停 | `dist/MacDeck.app/Contents/MacOS/MacDeck --hover-smoke-test` | 对十个图标派发局部移入和移出事件，核对提示、焦点和当前页 |
+| 胶囊与导航 | `dist/MacDeck.app/Contents/MacOS/MacDeck --interaction-smoke-test` | 在隔离演示窗口验证分区直达、临时唤出与恢复隐藏、滚轮范围、⌃Tab、通知搜索和焦点释放 |
 | 十页联动 | `dist/MacDeck.app/Contents/MacOS/MacDeck --navigation-smoke-test` | 已解锁图形会话，检查 ⌘1 至 ⌘9、⌘0、天气输入和 Esc，同时保留独立中转窗口检查 |
 | 性能验收 | `dist/MacDeck.app/Contents/MacOS/MacDeck --performance-test 600` | 预热十页，记录普通动效与减少动态效果，收起静置满 600 秒，记录进程单核 CPU、首尾 RSS、辅助进程与负载条件 |
 | 版本核验 | `scripts/verify-release.sh` | 本地验证与分发验证分开。检查解压后的应用、源码独立构建、两份 ZIP 的 SHA-256 和历史包完整性 |
