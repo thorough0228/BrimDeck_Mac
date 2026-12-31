@@ -14,5 +14,6 @@
 | V1.1 | 智能体管理、单卡与多卡布局、自定义用量 | [任务单](V1.1-Prompt.md) · [验收](V1.1-Acceptance.md) |
 | V1.2 | 图标导航、独立主页面、计划与提醒 | [任务单](V1.2-Prompt.md) · [验收](V1.2-Acceptance.md) |
 | V1.3 | 胶囊直达、通知筛选与延后提醒、按需采样、缓存和隐私偏好 | [Windows 对照与分工](V1.3-Prompt.md) · [性能与功能验收](V1.3-Acceptance.md) |
+| V1.4 | 可配置全局快捷键、双区搜索、分类与详情、按筛选结果清理 | [Windows 对照与分工](V1.4-Prompt.md) · [性能与功能验收](V1.4-Acceptance.md) |
 
-版本交付文件位于项目的 `outputs/`。开发构建由 `dist/MacDeck.app` 启动。旧版压缩包与新版本分别保留。[V1.2.0 构建 12](https://github.com/thorough0228/BrimDeck_Mac/releases/tag/V1.2.0) 包含 V1.1 的智能体管理和 V1.2 的主导航与计划功能。GitHub 保留 V1.0.0 供回退。V1.3.0 构建 13 是本地候选版。
+版本交付文件位于项目的 `outputs/`。开发构建由 `dist/MacDeck.app` 启动，旧版压缩包与新版本分别保留。公开下载为 [V1.4.0 构建 14](https://github.com/thorough0228/BrimDeck_Mac/releases/tag/V1.4.0)。

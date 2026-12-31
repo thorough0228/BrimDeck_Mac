@@ -14,12 +14,12 @@ enum MacDeckEntry {
             errors += MachineSample.enhancedSelfTest() + DevicePowerModel.selfTest()
                 + AgendaModel.selfTest() + WeatherModel.selfTest() + InboxModel.selfTest()
             errors += PlannerModel.selfTest() + PlannerEditor.selfTest()
-            errors += OfflineChecks.interactionChecks()
+            errors += OfflineChecks.interactionChecks() + OfflineChecks.shortcutChecks()
             if !errors.isEmpty {
                 for error in errors { print("FAIL: \(error)") }
                 exit(1)
             }
-            print("PASS: display geometry, integrations, dashboard, monitoring, device power, native audio, media, transfer, planner, calendar, weather and inbox")
+            print("PASS: display geometry, simulated shortcut registration, integrations, dashboard, monitoring, device power, native audio, media, transfer, planner, calendar, weather and inbox")
             return
         case "--system-sample-test":
             guard arguments.count == 1 else { exit(1) }
@@ -30,7 +30,7 @@ enum MacDeckEntry {
             dispatchMain()
         case "--preview", "--smoke-test", "--music-smoke-test", "--transfer-smoke-test", "--system-smoke-test",
              "--today-smoke-test", "--planner-smoke-test", "--hover-smoke-test", "--navigation-smoke-test",
-             "--usage-smoke-test", "--interaction-smoke-test", "--performance-test":
+             "--usage-smoke-test", "--interaction-smoke-test", "--shelf-smoke-test", "--performance-test":
             do {
                 if arguments.first == "--preview" {
                     guard arguments.count == 2 else { throw CheckFailure("--preview requires an output directory") }
@@ -56,6 +56,8 @@ enum MacDeckEntry {
                     try OfflineChecks.todaySmoke()
                 } else if arguments.first == "--planner-smoke-test" {
                     try OfflineChecks.plannerSmoke()
+                } else if arguments.first == "--shelf-smoke-test" {
+                    try OfflineChecks.shelfSmoke()
                 } else if arguments.first == "--transfer-smoke-test" {
                     try OfflineChecks.transferSmoke(waitForClick: arguments.contains("--wait-for-click"))
                 } else {

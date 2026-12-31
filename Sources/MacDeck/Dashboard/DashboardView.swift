@@ -129,7 +129,7 @@ struct DashboardView: View {
                 case .settings: SettingsPage(model: model, state: state)
                 case .music: MusicPage(music: model.music, state: state)
                 case .transfer:
-                    TransferPage(transfer: model.transfer, state: state)
+                    TransferPage(transfer: model.transfer, state: state, session: model.transferSession(for: state))
                         .id(model.isDemo)
                 case .devices:
                     DeviceOverview(power: model.power, history: model.systemHistory).id(model.isDemo)

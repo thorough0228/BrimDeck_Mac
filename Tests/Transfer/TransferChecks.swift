@@ -66,11 +66,175 @@ struct TransferChecks {
         try nativePayloads()
         exclusions()
         history()
+        filtering()
+        clipConfirmations()
+        try fileConfirmations(root)
         capacity()
         try shelf(root)
         try isolation(root)
         try preferences(root)
         print("PASS · transfer model and synthetic demo, no general pasteboard or real workspace used")
+    }
+
+    private static func filtering() {
+        let cases: [(String, ClipKind)] = [
+            ("设计评审\n周五 14:30\n带上方案", .text), ("x = 2", .text), ("let me know (today)", .text),
+            (" https://example.com/设计?a=1#notes\n", .link), ("HTTP://localhost:8080/test", .link),
+            ("https://", .text), ("https://a b", .text), ("https://.example", .text),
+            ("https://example.com\n备注", .text), ("file:///tmp/demo", .text), ("ftp://a.example", .text),
+            ("https://example.com/" + String(repeating: "a", count: 4096), .text),
+            ("#aB3", .color), (" \t#6aB23f\n", .color), ("#12Ab34ff", .color),
+            ("#12", .text), ("#ABCDEF 说明", .text), ("#12XY56", .text), ("123456", .text),
+            ("let accent = Color.mint", .code), ("const x = 0;", .code),
+            ("func test() {\n  print(1)\n}", .code), ("def hello():\n    return 1", .code)
+        ]
+        for (index, sample) in cases.enumerated() {
+            precondition(ClipKind.classify(.text(sample.0)) == sample.1, "kind case \(index)")
+        }
+        let fixture = Fixture()
+        let model = fixture.model
+        model.start()
+        defer { model.stop() }
+        for value in ["设计说明", "let 设计 = 1", "https://example.com/设计", "#ABC"] {
+            fixture.board.publish(.text(value))
+            model.captureNow()
+        }
+        let code = model.clips[2]
+        model.toggleFavorite(code.id)
+        let text = String(repeating: "x", count: TransferPolicy.maxTextBytes - 6) + "设计"
+        fixture.board.publish(.text(text))
+        model.captureNow()
+        precondition(!model.clips[0].preview.contains("设计"))
+        let touches = fixture.board.touches
+        precondition(model.matches(" 设计 ", favoritesOnly: false).count == 4)
+        precondition(model.matches("设计", favoritesOnly: false, kind: .text).count == 2)
+        precondition(model.matches("设计", favoritesOnly: true, kind: .code).map(\.id) == [code.id])
+        precondition(model.matches("设计", favoritesOnly: true, kind: .text).isEmpty)
+        precondition(model.matches("abc", favoritesOnly: false, kind: .color).count == 1)
+        model.setDemo(true)
+        precondition(Set(model.clips.map(\.kind)) == Set(ClipKind.allCases))
+        precondition(!model.matches("设计", favoritesOnly: false, kind: .text).isEmpty)
+        precondition(model.matches("png", favoritesOnly: false, kind: .image).count == 1)
+        precondition(model.matches("mint", favoritesOnly: true, kind: .code).count == 1)
+        precondition(model.matchingFiles("设计", filter: .all).count >= 2)
+        precondition(!model.matchingFiles("", filter: .unavailable).isEmpty)
+        precondition(fixture.board.touches == touches)
+        print("PASS · five clip types, conservative fallback, full 256 KiB search, intersection and demo")
+    }
+
+    private static func clipConfirmations() {
+        let fixture = Fixture()
+        let model = fixture.model
+        model.start()
+        defer { model.stop() }
+        model.setRetention(15)
+        func capture(_ value: String) {
+            fixture.board.publish(.text(value))
+            model.captureNow()
+        }
+        capture("隐藏")
+        capture("设计 A")
+        capture("设计 B")
+        capture("设计 C")
+        capture("设计 D")
+        let snapshot = Set(model.matches("设计", favoritesOnly: false).map(\.revision))
+        let ids = model.clips.map(\.id)
+        model.toggleFavorite(ids[0])
+        model.toggleFavorite(ids[1])
+        model.toggleFavorite(ids[1])
+        capture("设计 B") // Same ID, timestamp and content. Still a new capture.
+        capture("设计 E")
+        model.removeClipRevisions(snapshot)
+        precondition(model.status.contains("1 条") && model.status.contains("跳过"))
+        precondition(model.clips.map(\.id).suffix(4) == [ids[2], ids[0], ids[1], ids[4]])
+        precondition(model.clips.count == 5 && model.clips[2].favorite)
+        let first = Set(model.clips.map(\.revision))
+        model.setDemo(true)
+        let demo = Set(model.clips.map(\.revision))
+        let count = model.clips.count
+        model.removeClipRevisions(first)
+        precondition(model.clips.count == count)
+        model.setDemo(false)
+        model.removeClipRevisions(first.union(demo))
+        precondition(model.clips.count == 5)
+        let expired = Set(model.clips.map(\.revision))
+        fixture.date.addTimeInterval(899)
+        capture("设计 F")
+        fixture.date.addTimeInterval(1)
+        precondition(model.matches("", favoritesOnly: false).map(\.preview) == ["设计 F"])
+        model.removeClipRevisions(expired)
+        precondition(model.clips.map(\.preview) == ["设计 F"] && model.status.contains("0 条"))
+        model.removeClipRevisions(Set(model.clips.map(\.revision)))
+        precondition(model.clips.isEmpty && model.expiryDeadline == nil)
+        print("PASS · revision-only cleanup, same-ID favorite changes, re-copy, hidden/new rows, expiry and demo")
+    }
+
+    private static func fileConfirmations(_ root: URL) throws {
+        let fixture = Fixture()
+        let model = fixture.model
+        let manager = FileManager.default
+        let file = root.appendingPathComponent("设计.源稿.PDF")
+        let second = root.appendingPathComponent("设计笔记.pdf")
+        let added = root.appendingPathComponent("设计补充.pdf")
+        let folder = root.appendingPathComponent("设计参考", isDirectory: true)
+        let moved = root.appendingPathComponent("原稿")
+        try manager.createDirectory(at: folder, withIntermediateDirectories: false)
+        for url in [file, second, added] { try Data("old".utf8).write(to: url) }
+        model.start()
+        defer { model.stop() }
+        model.addFiles([file, second, folder])
+        let oldID = model.files[0].id
+        precondition(model.matchingFiles("  .pdf ", filter: .files).count == 2)
+        precondition(model.matchingFiles("设计.源稿.pdf", filter: .all).map(\.id) == [oldID])
+        precondition(model.matchingFiles("设计", filter: .folders).map(\.url) == [folder])
+        precondition(model.matchingFiles(root.lastPathComponent, filter: .all).isEmpty)
+        let snapshot = Set(model.matchingFiles("pdf", filter: .files).map(\.revision))
+        model.addFiles([added])
+        try manager.moveItem(at: file, to: moved)
+        // Typing alone must never stat the unavailable path or change its cached state.
+        precondition(model.matchingFiles("pdf", filter: .unavailable).isEmpty)
+        model.removeFileRevisions(snapshot)
+        precondition(model.files.map(\.url) == [added, file, folder] && model.status.contains("1 项"))
+        let missing = Set(model.matchingFiles("PDF", filter: .unavailable).map(\.revision))
+        precondition(missing.count == 1)
+        try Data("new".utf8).write(to: file)
+        model.removeFileRevisions(missing)
+        precondition(model.files.count == 3 && model.dragURLs([oldID]).isEmpty)
+        let stale = Set(model.matchingFiles("", filter: .unavailable).map(\.revision))
+        model.addFiles([file])
+        model.removeFileRevisions(stale)
+        precondition(model.files.count == 3 && model.files[0].id != oldID)
+        let before = Set(model.files.map(\.revision))
+        let touches = fixture.board.touches
+        model.setDemo(true)
+        let demo = Set(model.files.map(\.revision))
+        model.removeFileRevisions(before)
+        precondition(model.files.count == demo.count)
+        model.removeFileRevisions(demo)
+        precondition(model.files.isEmpty)
+        model.setDemo(false)
+        model.removeFileRevisions(before.union(demo))
+        precondition(model.files.count == 3 && fixture.board.touches == touches)
+        let visible = model.matchingFiles("PDF", filter: .files)
+        model.copyFiles(visible.map(\.id))
+        precondition(fixture.board.references == [file, added] && model.dragURLs(visible.map(\.id)) == [file, added])
+        model.removeFileRevisions(Set(visible.map(\.revision)))
+        precondition(model.files.map(\.url) == [folder])
+        let renamed = root.appendingPathComponent("暂存", isDirectory: true)
+        try manager.moveItem(at: folder, to: renamed)
+        model.refreshFiles()
+        let unavailable = Set(model.matchingFiles("", filter: .unavailable).map(\.revision))
+        precondition(unavailable.count == 1)
+        try manager.moveItem(at: renamed, to: folder)
+        model.removeFileRevisions(unavailable)
+        precondition(model.files.count == 1 && model.files[0].available)
+        try manager.moveItem(at: folder, to: renamed)
+        model.refreshFiles()
+        model.removeFileRevisions(Set(model.matchingFiles("", filter: .unavailable).map(\.revision)))
+        precondition(model.files.isEmpty)
+        try manager.moveItem(at: renamed, to: folder)
+        precondition([file, second, folder, added, moved].allSatisfy { manager.fileExists(atPath: $0.path) })
+        print("PASS · name and extension, cached status, replacement, new references, demo and filtered export")
     }
 
     private static func preferences(_ root: URL) throws {

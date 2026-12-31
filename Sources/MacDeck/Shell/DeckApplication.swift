@@ -20,8 +20,8 @@ private final class MenuCommand: NSMenuItem {
 @MainActor
 final class DeckApplication: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let model = DashboardModel()
-    private let shortcut = GlobalShortcut()
-    private var shortcutReady = false
+    private let shortcut = GlobalShortcut(registry: CarbonShortcuts())
+    private let shortcutPreference = "shell.shortcuts"
     private var panels: [IslandWindow] = []
     private var screens: [NSScreen] = []
     private var statusItem: NSStatusItem!
@@ -52,7 +52,7 @@ final class DeckApplication: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func openInboxIfReady() {
         guard pendingInboxOpen, !panels.isEmpty else { return }
         pendingInboxOpen = false
-        toggleSheet(.notifications)
+        open(.page(.notifications))
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -66,7 +66,9 @@ final class DeckApplication: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
-        shortcutReady = shortcut.register { [weak self] in self?.toggleSheet() }
+        shortcut.start(stored: defaults.dictionary(forKey: shortcutPreference) as? [String: String] ?? [:]) {
+            [weak self] action in self?.open(PanelRequest(action))
+        }
         model.transfer.useStandardPreferences()
         model.start()
         rebuildPanels()
@@ -176,24 +178,52 @@ final class DeckApplication: NSObject, NSApplicationDelegate, NSMenuDelegate {
         configure(panel, on: next)
     }
 
-    private func toggleSheet(_ page: DeckPage? = nil, sources: Bool = false) {
+    private func open(_ request: PanelRequest) {
         let pointer = NSEvent.mouseLocation
-        if hidden, let temporary = panels.first(where: { $0.temporary }) {
-            guard !temporary.state.showingSheet else { return }
-            if page == nil { temporary.collapse(); return }
-        }
+        guard NSApp.modalWindow == nil, !panels.contains(where: { $0.state.showingSheet }) else { return }
         if !hidden && policy == .pointer { followPointer(at: pointer) }
-        let index = screens.firstIndex { $0.frame.contains(pointer) } ?? 0
-        guard panels.indices.contains(index) else { return }
-        let panel = panels[index]
-        guard !panel.state.showingSheet else { return }
-        if sources && panel.state.settingsSection != .sources { panel.state.settingsSection = .sources }
-        if sources && panel.state.addingAgent { panel.state.addingAgent = false }
-        if hidden, let screen = displays.first(where: { $0.frame.contains(pointer) }) ?? screens.first {
-            let layout = DeckLayout(screen: screen, style: style)
-            IslandWindow.presentTemporarily(panel, among: panels, on: layout, page: page)
-        } else if page == nil && panel.state.expanded { panel.collapse() }
-        else { panel.expand(pinned: true, page: page) }
+        let target = displays.first(where: { $0.frame.contains(pointer) }) ?? screens.first
+        let temporary = hidden ? target.map { DeckLayout(screen: $0, style: style) } : nil
+        if hidden && temporary == nil { return }
+        request.present(in: panels, frames: screens.map(\.frame), pointer: pointer, temporary: temporary)
+    }
+
+    private func saveShortcuts(_ error: String?) {
+        if let error {
+            let alert = NSAlert()
+            alert.messageText = "未更改全局快捷键"
+            alert.informativeText = error + "\n原有设置已保留。"
+            alert.runModal()
+            return
+        }
+        defaults.set(shortcut.stored, forKey: shortcutPreference)
+    }
+
+    private func shortcutMenu() -> NSMenuItem {
+        let root = NSMenuItem(title: "全局快捷键", action: nil, keyEquivalent: "")
+        let menu = NSMenu()
+        for action in ShortcutAction.allCases {
+            let title = action.title + "    " + shortcut.status(action)
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            let choices = NSMenu()
+            for key in ShortcutKey.allCases {
+                let owner = shortcut.owner(of: key, except: action)
+                let label = key.title + (owner.map { "（已用于\($0.title)）" } ?? "")
+                choices.addItem(MenuCommand(label, checked: key == shortcut.key(for: action)) { [weak self] in
+                    guard let self else { return }
+                    self.saveShortcuts(self.shortcut.change(action, to: key))
+                })
+            }
+            item.submenu = choices
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        menu.addItem(MenuCommand("恢复默认快捷键") { [weak self] in
+            guard let self else { return }
+            self.saveShortcuts(self.shortcut.reset())
+        })
+        root.submenu = menu
+        return root
     }
 
     private func option(_ title: String, _ key: String) -> NSMenuItem {
@@ -223,21 +253,23 @@ final class DeckApplication: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.3.0"
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "13"
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.4.0"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "14"
         menu.addItem(withTitle: "MacDeck   \(version) (\(build))", action: nil, keyEquivalent: "")
-        let hint = shortcutReady ? "展开或收起面板    ⌃⌥D" : "展开或收起面板（⌃⌥D 不可用）"
-        menu.addItem(MenuCommand(hint) { [weak self] in self?.toggleSheet() })
+        let hint = ShortcutAction.toggle.title + (shortcut.key(for: .toggle) == .off
+            ? "（快捷键已关闭）" : "    " + shortcut.status(.toggle))
+        menu.addItem(MenuCommand(hint) { [weak self] in self?.open(.toggle) })
+        menu.addItem(shortcutMenu())
         let pages = NSMenuItem(title: "打开页面", action: nil, keyEquivalent: "")
         let destinations = NSMenu()
         for page in DeckPage.allCases {
             destinations.addItem(MenuCommand(page.menuTitle, key: page.shortcutDigit) { [weak self] in
-                self?.toggleSheet(page)
+                self?.open(.page(page))
             })
         }
         pages.submenu = destinations
         menu.addItem(pages)
-        menu.addItem(MenuCommand("集成设置…", key: ",") { [weak self] in self?.toggleSheet(.settings, sources: true) })
+        menu.addItem(MenuCommand("集成设置…", key: ",") { [weak self] in self?.open(.sources) })
         menu.addItem(MenuCommand(hidden ? "显示灵动岛" : "临时隐藏灵动岛") { [weak self] in
             self?.hidden.toggle()
             self?.configurePanels()
@@ -297,5 +329,51 @@ final class DeckApplication: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.model.isDemo.toggle()
         })
         menu.addItem(MenuCommand("退出 MacDeck", key: "q") { NSApp.terminate(nil) })
+    }
+}
+
+/// Explicit page requests pin the target even if it already shows that page.
+/// A hidden island is revealed on one screen until the next collapse.
+enum PanelRequest {
+    case toggle, page(DeckPage), sources, transfer(TransferSection)
+
+    init(_ action: ShortcutAction) {
+        switch action {
+        case .toggle: self = .toggle
+        case .clipboard: self = .transfer(.clipboard)
+        case .files: self = .transfer(.files)
+        }
+    }
+
+    @MainActor
+    func present(in panels: [IslandWindow], frames: [CGRect], pointer: CGPoint, temporary: DeckLayout? = nil) {
+        guard !panels.isEmpty, panels.count == frames.count, NSApp.modalWindow == nil,
+              !panels.contains(where: { $0.state.showingSheet || $0.state.sheetHost?.attachedSheet != nil })
+        else { return }
+        let panel = panels[frames.firstIndex { $0.contains(pointer) } ?? 0]
+        let page: DeckPage?
+        switch self {
+        case .toggle:
+            if temporary != nil, let visible = panels.first(where: { $0.temporary }) {
+                visible.collapse()
+                return
+            }
+            if panel.state.expanded { panel.collapse(); return }
+            page = nil
+        case .page(let requested):
+            page = requested
+        case .sources:
+            if panel.state.settingsSection != .sources { panel.state.settingsSection = .sources }
+            if panel.state.addingAgent { panel.state.addingAgent = false }
+            page = .settings
+        case .transfer(let section):
+            if panel.state.transferSection != section { panel.state.transferSection = section }
+            page = .transfer
+        }
+        if let temporary {
+            IslandWindow.presentTemporarily(panel, among: panels, on: temporary, page: page)
+        } else {
+            panel.expand(pinned: true, page: page)
+        }
     }
 }

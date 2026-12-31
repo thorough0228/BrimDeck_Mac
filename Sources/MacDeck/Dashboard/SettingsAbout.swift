@@ -3,8 +3,8 @@ import SwiftUI
 struct SettingsAbout: View {
     let state: DeckState
 
-    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.3.0"
-    static let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "13"
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.4.0"
+    static let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "14"
 
     var body: some View {
         HStack(spacing: 12) {
@@ -33,9 +33,9 @@ struct SettingsAbout: View {
                 HStack {
                     Text("快速上手").font(.system(size: 14, weight: .semibold))
                     Spacer()
-                    Text("默认 ⌃⌥D 开合").foregroundStyle(Ink.muted).font(.system(size: 11.5))
+                    Text("菜单栏可改快捷键").foregroundStyle(Ink.muted).font(.system(size: 11.5))
                 }
-                Text("固定面板后按快捷键切页，或直接点选。")
+                Text("默认 ⌃⌥D 固定面板，再按下方快捷键切页。")
                     .font(.system(size: 11.5)).foregroundStyle(Ink.muted)
                 Grid(horizontalSpacing: 8, verticalSpacing: 5) {
                     ForEach(0..<(DeckPage.allCases.count + 1) / 2, id: \.self) { row in

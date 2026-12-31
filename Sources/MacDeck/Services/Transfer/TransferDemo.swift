@@ -8,9 +8,10 @@ enum TransferDemo {
         var values: [ClipPayload] = [
             .text("周五 14:30 · 和设计组核对新版交互"),
             .text("let accent = Color.mint"),
-            .text("上海 · 徐汇滨江 · 5 号入口"),
+            .text("#61E6BD"),
             .text("https://example.com/design/notes"),
-            .text("发布检查：对齐图标、复核文案、导出预览")
+            .text("设计交付清单\n对齐图标尺寸\n复核按钮文案\n导出深色和浅色预览"),
+            .text("上海 · 徐汇滨江 · 5 号入口")
         ]
         if let image = thumbnail() { values.insert(.png(image), at: 1) }
         return values.enumerated().map { index, value in
@@ -20,7 +21,7 @@ enum TransferDemo {
     }
 
     static func files() -> [ShelfEntry] {
-        let examples = [("界面预览.png", false, true), ("交付素材", true, true),
+        let examples = [("设计预览.png", false, true), ("设计素材", true, true),
                         ("会议纪要.pdf", false, true), ("旧版草图.sketch", false, false),
                         ("产品说明.md", false, true)]
         return examples.map { name, folder, valid in

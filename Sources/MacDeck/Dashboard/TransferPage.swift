@@ -5,20 +5,15 @@ import UniformTypeIdentifiers
 struct TransferPage: View {
     @ObservedObject var transfer: TransferModel
     @ObservedObject var state: DeckState
-    @State private var privacy = false
-    @State private var clearing = false
-
-    init(transfer: TransferModel, state: DeckState) {
-        self.transfer = transfer
-        self.state = state
-        _privacy = State(initialValue: transfer.privacyBlocked)
-    }
+    @ObservedObject var session: TransferSession
 
     var body: some View {
-        VStack(spacing: 10) {
+        let clips = session.clips
+        let files = session.files
+        return VStack(spacing: 10) {
             HStack(spacing: 5) {
-                section(.clipboard, "剪贴板", "doc.on.clipboard", transfer.clips.count)
-                section(.files, "文件中转", "folder", transfer.files.count)
+                section(.clipboard, "剪贴板", "doc.on.clipboard", clips.count)
+                section(.files, "文件中转", "folder", files.count)
                 Spacer(minLength: 2)
                 if state.transferSection == .files && transfer.monitoring {
                     Button { transfer.setMonitoring(false) } label: {
@@ -30,8 +25,12 @@ struct TransferPage: View {
                     .accessibilityLabel("剪贴板记录中，点击暂停")
                     .help("暂停剪贴板记录")
                 }
-                if !clearing && state.transferSection == .clipboard {
-                    if !privacy && !transfer.privacyBlocked {
+                if session.showingDetail {
+                    TransferButton(title: "返回列表", icon: "chevron.left", tint: Ink.mint) { session.layer = .list }
+                } else if case .privacy = session.layer {
+                    TransferButton(title: "返回", icon: "chevron.left") { session.layer = .list }
+                } else if session.isList && state.transferSection == .clipboard {
+                    if !transfer.privacyBlocked {
                         TransferButton(title: "收录当前", icon: "plus", tint: Ink.mint) {
                             state.pinned = true
                             transfer.captureNow()
@@ -47,11 +46,11 @@ struct TransferPage: View {
                         .disabled(transfer.isDemo)
                         .help("仅本次运行期间记录新的复制内容")
                     }
-                    TransferButton(title: privacy ? "返回" : (transfer.privacyBlocked ? "修复隐私规则" : "隐私"),
-                                   icon: privacy ? "chevron.left" : "hand.raised", tint: transfer.privacyBlocked ? Ink.amber : nil) {
-                        privacy.toggle()
+                    TransferButton(title: transfer.privacyBlocked ? "修复隐私规则" : "隐私",
+                                   icon: "hand.raised", tint: transfer.privacyBlocked ? Ink.amber : nil) {
+                        session.layer = .privacy
                     }
-                } else if !clearing {
+                } else if session.isList {
                     GlyphButton(icon: "arrow.clockwise", title: "重新检查文件引用") {
                         transfer.refreshFiles()
                     }.disabled(transfer.isDemo)
@@ -61,32 +60,42 @@ struct TransferPage: View {
                 }
             }.frame(height: 32)
             Group {
-                if clearing {
-                    clearPrompt
-                } else if state.transferSection == .files {
-                    ShelfPane(transfer: transfer) { clearing = true }
-                } else if privacy {
+                switch session.layer {
+                case .clearClips(let ids, let filtered):
+                    clearPrompt("清空" + (filtered ? "当前匹配的" : "全部") + "\(ids.count) 条记录？",
+                                "包括范围内的收藏，系统剪贴板保持不变。")
+                case .clearFiles(let ids, let scope):
+                    clearPrompt("移除\(scope)\(ids.count) 项引用？", "仅移除中转引用，保留原文件和文件夹。")
+                case .privacy:
                     TransferPrivacy(transfer: transfer, state: state)
-                } else {
-                    ClipboardPane(transfer: transfer, state: state) { clearing = true }
+                case .clip(let id):
+                    TransferDetail(transfer: transfer, session: session, id: id, file: false)
+                case .file(let id):
+                    TransferDetail(transfer: transfer, session: session, id: id, file: true)
+                case .list, .filters:
+                    if state.transferSection == .files {
+                        ShelfPane(transfer: transfer, session: session, items: files)
+                    } else {
+                        ClipboardPane(transfer: transfer, session: session, items: clips)
+                    }
                 }
             }.frame(width: 568, height: 236)
         }
-        .onChange(of: state.transferSection) { _, _ in
-            privacy = false
-            clearing = false
+        .onAppear {
+            if transfer.privacyBlocked && state.transferSection == .clipboard { session.layer = .privacy }
+            if state.transferSection == .files && state.expanded && !transfer.isDemo { transfer.refreshFiles() }
         }
-        .onChange(of: state.expanded) { _, open in
-            if !open { clearing = false }
+        .onChange(of: state.transferSection) { _, section in
+            if section == .files && state.expanded && !transfer.isDemo { transfer.refreshFiles() }
         }
+        .onChange(of: files.map(\.id)) { _, _ in session.pruneSelection() }
     }
 
     private func section(_ item: TransferSection, _ label: String, _ icon: String, _ count: Int) -> some View {
         let selected = state.transferSection == item
         return Button {
             state.transferSection = item
-            clearing = false
-            privacy = false
+            session.layer = .list
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: icon)
@@ -101,20 +110,17 @@ struct TransferPage: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private var clearPrompt: some View {
-        let clipboard = state.transferSection == .clipboard
-        return VStack(spacing: 13) {
+    private func clearPrompt(_ title: String, _ explanation: String) -> some View {
+        VStack(spacing: 12) {
             Image(systemName: "trash").font(.system(size: 22)).foregroundStyle(Ink.red)
-            Text(clipboard ? "清空剪贴板历史？" : "清空文件中转？")
-                .font(.system(size: 16, weight: .semibold))
-            Text(clipboard ? "将移除全部记录和收藏，系统剪贴板保持不变。" : "仅移除全部文件引用，原文件和文件夹会保留。")
-                .foregroundStyle(Ink.muted)
+            Text(title).font(.system(size: 16, weight: .semibold))
+            VStack(spacing: 5) {
+                Text(explanation)
+                Text("其他记录及确认期间新增或更改的项目都会保留。")
+            }.foregroundStyle(Ink.muted)
             HStack(spacing: 12) {
-                TransferButton(title: "取消", icon: "xmark") { clearing = false }
-                TransferButton(title: "确认清空", icon: "trash", tint: Ink.red) {
-                    if clipboard { transfer.clearClips() } else { transfer.clearFiles() }
-                    clearing = false
-                }
+                TransferButton(title: "取消", icon: "xmark") { session.layer = .list }
+                TransferButton(title: "确认移除", icon: "trash", tint: Ink.red) { session.confirmRemoval() }
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity).card()
     }
@@ -184,44 +190,5 @@ struct TransferFooter: View {
                     .help("演示期间暂停剪贴板记录，退出后需手动重新开启")
             }
         }
-    }
-}
-
-struct TransferRows<Item: Identifiable, Toolbar: View, Row: View>: View {
-    let items: [Item]
-    var filter = ""
-    @ViewBuilder let toolbar: () -> Toolbar
-    @ViewBuilder let row: (Item) -> Row
-    @State private var requestedPage = 0
-
-    private var last: Int { max(0, items.count - 1) / 4 }
-    private var page: Int { min(last, requestedPage) }
-
-    var body: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 5) {
-                toolbar()
-                if last > 0 {
-                    Rectangle().fill(Ink.rule).frame(width: 1, height: 16)
-                    GlyphButton(icon: "chevron.left", title: "上一页") {
-                        requestedPage = max(0, page - 1)
-                    }.disabled(page == 0)
-                    Text("\(page + 1) / \(last + 1)").monospacedDigit()
-                        .font(.system(size: 11)).foregroundStyle(Ink.muted)
-                        .accessibilityLabel("第 \(page + 1) 页，共 \(last + 1) 页")
-                    GlyphButton(icon: "chevron.right", title: "下一页") {
-                        requestedPage = min(last, page + 1)
-                    }.disabled(page == last)
-                }
-            }.frame(height: 30)
-            VStack(spacing: 6) {
-                ForEach(items.dropFirst(page * 4).prefix(4)) { item in
-                    row(item).frame(height: 45)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        }
-        .onChange(of: last) { _, _ in requestedPage = page }
-        .onChange(of: filter) { _, _ in requestedPage = 0 }
     }
 }

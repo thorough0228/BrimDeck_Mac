@@ -45,7 +45,7 @@ for page in welcome.html conclusion.html; do
 done
 cat "$config/Distribution.xml" > Distribution.xml
 pkgbuild --root payload --component-plist "$config/Component.plist" \
-    --identifier app.macdeck.island.pkg --version 1.3.0 --install-location /Applications \
+    --identifier app.macdeck.island.pkg --version 1.4.0 --install-location /Applications \
     --ownership recommended original.pkg
 
 # macOS may tag newly staged files with provenance. Strip the generated AppleDouble

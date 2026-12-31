@@ -7,8 +7,19 @@ struct ClipRecord: Identifiable {
     let id: UUID
     let payload: ClipPayload
     let createdAt: Date
-    var favorite: Bool
+    var favorite: Bool { didSet { if favorite != oldValue { revision = UUID() } } }
     let preview: String
+    let kind: ClipKind
+    fileprivate(set) var revision = UUID()
+
+    init(id: UUID, payload: ClipPayload, createdAt: Date, favorite: Bool, preview: String) {
+        self.id = id
+        self.payload = payload
+        self.createdAt = createdAt
+        self.favorite = favorite
+        self.preview = preview
+        self.kind = ClipKind.classify(payload)
+    }
 }
 
 /// The only persisted transfer state. The app delegate opts in on a normal launch.
@@ -172,8 +183,10 @@ final class TransferModel: ObservableObject {
                 retentionMinutes = session.retention
                 privacyBlocked = session.privacyBlocked
                 excludedApps = session.excludedApps
-                clips = session.clips
-                files = session.files
+                // A confirmation captured before entering demo cannot follow the
+                // same IDs back into the real session.
+                clips = session.clips.map { var item = $0; item.revision = UUID(); return item }
+                files = session.files.map { $0.invalidatingSnapshot() }
             }
             suspended = nil
             if restoreAfterDemo { restoreAfterDemo = false; restorePreferences() }
@@ -312,10 +325,15 @@ final class TransferModel: ObservableObject {
     }
 
     func matches(_ query: String, favoritesOnly: Bool) -> [ClipRecord] {
+        matches(query, favoritesOnly: favoritesOnly, kind: nil)
+    }
+
+    func matches(_ query: String, favoritesOnly: Bool, kind: ClipKind?) -> [ClipRecord] {
         let keyword = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let cutoff = now().addingTimeInterval(-Double(retentionMinutes * 60))
         return clips.filter { record in
-            guard record.createdAt > cutoff, !favoritesOnly || record.favorite else { return false }
+            guard record.createdAt > cutoff, !favoritesOnly || record.favorite,
+                  kind == nil || record.kind == kind else { return false }
             if keyword.isEmpty { return true }
             let fullText: String
             switch record.payload {
@@ -324,6 +342,22 @@ final class TransferModel: ObservableObject {
             }
             return fullText.localizedStandardContains(keyword)
         }
+    }
+
+    /// A pending confirmation holds only these tokens, never the copied payload.
+    func removeClipRevisions(_ revisions: Set<UUID>) {
+        guard active || isDemo else { return }
+        expire()
+        let before = clips.count
+        if !revisions.isEmpty { clips.removeAll { revisions.contains($0.revision) } }
+        scheduleExpiry()
+        status = removalStatus(before - clips.count, expected: revisions.count, files: false)
+    }
+
+    private func removalStatus(_ removed: Int, expected: Int, files: Bool) -> String {
+        let noun = files ? "项引用，原件保留" : "条记录"
+        let suffix = removed < expected ? "，已跳过变化项" : ""
+        return "已移除 \(removed) \(noun)" + suffix
     }
 
     func excludeApp(_ bundleID: String) {
@@ -398,6 +432,34 @@ final class TransferModel: ObservableObject {
 
     // MARK: Local file references
 
+    func matchingFiles(_ query: String, filter: ShelfFilter) -> [ShelfEntry] {
+        let keyword = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return files.filter { entry in
+            switch filter {
+            case .all: break
+            case .files: guard !entry.isDirectory else { return false }
+            case .folders: guard entry.isDirectory else { return false }
+            case .unavailable: guard !entry.available else { return false }
+            }
+            return keyword.isEmpty || entry.url.lastPathComponent.localizedStandardContains(keyword)
+        }
+    }
+
+    func removeFileRevisions(_ revisions: Set<UUID>) {
+        guard active || isDemo else { return }
+        let before = files.count
+        // Revalidate only the selected real references. A missing file can
+        // have been replaced even when both snapshots say "unavailable".
+        if !revisions.isEmpty {
+            files = files.compactMap { entry in
+                guard revisions.contains(entry.revision) else { return entry }
+                let current = isDemo ? entry : entry.refreshed()
+                return current.revision == entry.revision ? nil : current
+            }
+        }
+        status = removalStatus(before - files.count, expected: revisions.count, files: true)
+    }
+
     func addFiles(_ urls: [URL]) {
         guard active, !urls.isEmpty else { return }
         refreshFiles()
@@ -425,7 +487,7 @@ final class TransferModel: ObservableObject {
     func refreshFiles() {
         guard active else { return }
         let checked = files.map { $0.refreshed() }
-        if !files.elementsEqual(checked, by: { $0.available == $1.available }) { files = checked }
+        if !files.elementsEqual(checked, by: { $0.revision == $1.revision }) { files = checked }
     }
 
     private func resolveFiles(_ ids: [UUID]) -> (urls: [URL], skipped: Int) {
@@ -484,11 +546,17 @@ final class TransferModel: ObservableObject {
     static func selfTest() -> [String] {
         let model = TransferModel()
         model.setDemo(true)
-        let fixture = model.clips
-        guard fixture.contains(where: { if case .png = $0.payload { return true }; return false }),
-              !model.matches("mint", favoritesOnly: true).isEmpty,
-              model.files.contains(where: { $0.isDirectory }), model.files.contains(where: { !$0.available })
+        guard Set(model.clips.map(\.kind)) == Set(ClipKind.allCases),
+              let sample = model.matches("mint", favoritesOnly: true, kind: .code).first,
+              !model.matches("设计", favoritesOnly: false, kind: .text).isEmpty,
+              !model.matchingFiles("设计", filter: .folders).isEmpty,
+              !model.matchingFiles("", filter: .unavailable).isEmpty
         else { return ["中转演示数据异常"] }
+        model.toggleFavorite(sample.id)
+        model.removeClipRevisions([sample.revision])
+        guard model.clips.contains(where: { $0.id == sample.id && !$0.favorite }) else {
+            return ["中转确认误删已变更记录"]
+        }
         model.setDemo(false)
         guard model.clips.isEmpty, model.files.isEmpty, !model.monitoring else { return ["中转演示未清理"] }
         return []

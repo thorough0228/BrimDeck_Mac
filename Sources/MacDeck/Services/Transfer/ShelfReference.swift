@@ -7,6 +7,8 @@ struct ShelfEntry: Identifiable {
     let isDirectory: Bool
     private(set) var available: Bool
     let identity: Identity?
+    private var observed: Identity?
+    private(set) var revision = UUID()
 
     struct Identity: Hashable {
         let device: dev_t
@@ -21,6 +23,13 @@ struct ShelfEntry: Identifiable {
         self.isDirectory = isDirectory
         self.available = available
         self.identity = identity
+        self.observed = identity
+    }
+
+    func invalidatingSnapshot() -> ShelfEntry {
+        var entry = self
+        entry.revision = UUID()
+        return entry
     }
 
     /// Metadata only. Never enumerate folders, open files or follow a final symlink.
@@ -47,9 +56,11 @@ struct ShelfEntry: Identifiable {
 
     func refreshed() -> ShelfEntry {
         var entry = self
-        if let identity, let info = Self.inspect(url.path) {
-            entry.available = info.identity == identity && info.directory == isDirectory
-        } else { entry.available = false }
+        guard let identity else { return self }
+        let current = Self.inspect(url.path)
+        entry.observed = current?.identity
+        entry.available = entry.observed == identity && current?.directory == isDirectory
+        if entry.observed != observed || entry.available != available { entry.revision = UUID() }
         return entry
     }
 }

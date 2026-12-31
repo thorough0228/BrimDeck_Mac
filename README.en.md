@@ -12,8 +12,8 @@ Hover at the top of the screen to peek. Move away to close, or press <kbd>⌃</k
 
 **Inspired by [MoFeng2223 / BrimDeck](https://github.com/MoFeng2223/BrimDeck)** · Built independently for macOS with SwiftUI and AppKit
 
-[![Download the installer](https://img.shields.io/badge/PKG-Apple%20Silicon-67E3C2?style=flat-square)](https://github.com/thorough0228/BrimDeck_Mac/releases/download/V1.3.0/MacDeck-1.3.0-arm64.pkg)
-[![Release V1.3.0](https://img.shields.io/badge/Release-V1.3.0-9CB9FF?style=flat-square)](https://github.com/thorough0228/BrimDeck_Mac/releases/tag/V1.3.0)
+[![Download the installer](https://img.shields.io/badge/PKG-Apple%20Silicon-67E3C2?style=flat-square)](https://github.com/thorough0228/BrimDeck_Mac/releases/download/V1.4.0/MacDeck-1.4.0-arm64.pkg)
+[![Release V1.4.0](https://img.shields.io/badge/Release-V1.4.0-9CB9FF?style=flat-square)](https://github.com/thorough0228/BrimDeck_Mac/releases/tag/V1.4.0)
 ![macOS 14 or later](https://img.shields.io/badge/macOS-14%2B-BCABFF?style=flat-square)
 ![Simplified Chinese interface](https://img.shields.io/badge/UI-Simplified%20Chinese-FFA678?style=flat-square)
 
@@ -24,11 +24,11 @@ Hover at the top of the screen to peek. Move away to close, or press <kbd>⌃</k
   <img src="docs/images/hero.webp" width="100%" alt="MacDeck V1.2.0 expands from a capsule. Hovering reveals each icon’s name and shortcut. The pointer selects Usage, Sessions, System Monitor, Settings, Music, Transfers, Planner, Weather, Notifications, and Batteries, then moves away to collapse the panel.">
 </picture>
 
-<sub>Animation V1.2.0 · Screenshots V1.3.0 · Hover for names and shortcuts, click to switch between ten pages · Built-in demo data · <a href="docs/images/usage.png">View still image</a></sub>
+<sub>Animation V1.2.0 · Transfer screenshot V1.4.0 · Other screenshots V1.3 · Hover for names and shortcuts, click to switch between ten pages · Built-in demo data · <a href="docs/images/usage.png">View still image</a></sub>
 
 </div>
 
-> **V1.3.0** · Open pages from either side of the capsule, scroll over the toolbar to switch pages, press ⌘F to find notifications, or snooze an event reminder. [What's new](CHANGELOG.md) · [Performance and test report](docs/V1.3-Acceptance.md) · [Guide in Chinese](docs/Guide.md)
+> **V1.4.0** · Set global shortcuts for the clipboard and file shelf. Use ⌘F to search both tabs, filter by type, inspect an item or clear just the matches. [Changelog](CHANGELOG.md) · [Performance and test report](docs/V1.4-Acceptance.md) · [Guide in Chinese](docs/Guide.md)
 
 ## Why MacDeck
 
@@ -48,7 +48,7 @@ Hover at the top of the screen to peek. Move away to close, or press <kbd>⌃</k
 
 Choose **MacDeck → 收起样式** in the menu bar. Automatic mode adapts to the camera cutout. You can also choose a capsule or a thin line. Keep the panel on your main display, have it follow the pointer or show it on all displays.
 
-Use **胶囊右侧内容** to show your schedule, the weather, a file count or an unread count. Waiting sessions and due reminders take priority. Hover on the left for usage or on the right to open the page for the current summary. Turn off **跟随胶囊内容打开** to keep your previous page. If the capsule is hidden, ⌃⌥D temporarily opens the panel until you close it.
+Use **胶囊右侧内容** to show your schedule, the weather, a file count or an unread count. Waiting sessions and due reminders take priority. Hover on the left for usage or on the right to open the page for the current summary. Turn off **跟随胶囊内容打开** to keep your previous page. When the capsule is hidden, use the toggle shortcut (⌃⌥D by default) to open the panel temporarily.
 
 ### AI usage and sessions
 
@@ -73,7 +73,7 @@ Press <kbd>⌘</kbd> <kbd>4</kbd> and choose 数据源 → 添加智能体 (Data
 | ![Playback position, audio levels and a highlighted lyric line](docs/images/music.png) | ![Demo clipboard entries, search and favorites](docs/images/transfer.png) |
 
 - **Music** plays local files and controls Apple’s Music app or Spotify for Mac. Import timed `.lrc` or plain `.txt` lyrics. Audio levels for external players require macOS 14.2 or later and separate permission. [Music guide](docs/Music.md)
-- **Transfers** keeps copied text and images available for search and starring. Drop files or folders onto the panel, select several and drag them out together using the handle on the right. [Transfers and retention](docs/Transfer.md)
+- **Transfers** lets you search both tabs at once. Filter text, links, code, colors and images, or find files by extension. Select all and removal apply only to matching items. [Transfers and retention](docs/Transfer.md)
 
 ### System monitor and batteries
 
@@ -93,26 +93,26 @@ Select a date in Planner to schedule events, [track tasks](docs/images/planner-t
 
 ## Install
 
-**Apple Silicon Mac · macOS 14 or later**　[Download MacDeck-1.3.0-arm64.pkg](https://github.com/thorough0228/BrimDeck_Mac/releases/download/V1.3.0/MacDeck-1.3.0-arm64.pkg) · [Release notes](https://github.com/thorough0228/BrimDeck_Mac/releases/tag/V1.3.0)
+**Apple Silicon Mac · macOS 14 or later**　[Download MacDeck-1.4.0-arm64.pkg](https://github.com/thorough0228/BrimDeck_Mac/releases/download/V1.4.0/MacDeck-1.4.0-arm64.pkg) · [Release notes](https://github.com/thorough0228/BrimDeck_Mac/releases/tag/V1.4.0)
 
 > [!IMPORTANT]
-> The V1.3.0 installer is unsigned and has not been notarized. The app has an ad hoc signature. If macOS blocks installation, keep its protections enabled and [build from trusted source](#build-and-test) or wait for a signed and notarized release.
+> The V1.4.0 installer is unsigned and has not been notarized. The app has an ad hoc signature. If macOS blocks installation, keep its protections enabled and [build from trusted source](#build-and-test) or wait for a signed and notarized release.
 
 1. Quit any older copy of MacDeck. If you moved the app after connecting AI tools, [remove hooks pointing to the old path](docs/Integrations.md).
 2. Double-click the downloaded `.pkg` and follow the installer.
 3. Open **MacDeck** in Applications. Look for the compact panel at the top of the screen.
 
 <details>
-<summary>Verify the V1.3.0 installer with SHA-256</summary>
+<summary>Verify the V1.4.0 installer with SHA-256</summary>
 
 Run this command in the download directory and compare the output with the digest below.
 
 ```sh
-shasum -a 256 MacDeck-1.3.0-arm64.pkg
+shasum -a 256 MacDeck-1.4.0-arm64.pkg
 ```
 
 ```text
-2cb4197c89711486eec48ef5629525497a7422c5b5ec269208929c2467164cf7
+5f4654cfaa2aa88f57cad014e9059a7e92af034eec60a2cab71b495e5e28d134
 ```
 
 </details>
@@ -125,7 +125,9 @@ shasum -a 256 MacDeck-1.3.0-arm64.pkg
 
 <p align="center"><img src="docs/images/settings-features.png" width="580" alt="Settings with the demo switch in the top right and eight feature controls"></p>
 
-**V1.3.0 shortcuts**
+**V1.4.0 shortcuts**
+
+Open **MacDeck → 全局快捷键** in the menu bar to change or disable the panel shortcut. Direct shortcuts to the clipboard and file shelf are off by default.
 
 | ⌘1 | ⌘2 | ⌘3 | ⌘4 | ⌘5 | ⌘6 | ⌘7 | ⌘8 | ⌘9 | ⌘0 |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -168,7 +170,7 @@ Use the Swift 6 toolchain and Apple Command Line Tools. From the repository root
 
 The built app is at `dist/MacDeck.app`. [Issue reports](https://github.com/thorough0228/BrimDeck_Mac/issues) and pull requests are welcome. Include your macOS version, chip and steps to reproduce. Redact account details, conversations and calendar entries.
 
-[Tests](docs/Guide.md#开发与验收) · [Acceptance report](docs/V1.3-Acceptance.md) · [Changelog](CHANGELOG.md) · [Roadmap](docs/Roadmap.md) · [Contributing](AGENTS.md)
+[Tests](docs/Guide.md#开发与验收) · [Acceptance report](docs/V1.4-Acceptance.md) · [Changelog](CHANGELOG.md) · [Roadmap](docs/Roadmap.md) · [Contributing](AGENTS.md)
 
 ## Credits
 

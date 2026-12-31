@@ -28,6 +28,14 @@ final class DashboardModel: ObservableObject {
     // Only the music subtree subscribes to transport and level updates.
     let music = MediaModel()
     let transfer: TransferModel
+    private let transferSessions = NSMapTable<DeckState, TransferSession>.weakToStrongObjects()
+
+    func transferSession(for state: DeckState) -> TransferSession {
+        if let existing = transferSessions.object(forKey: state) { return existing }
+        let session = TransferSession(state: state, transfer: transfer)
+        transferSessions.setObject(session, forKey: state)
+        return session
+    }
     let power = DevicePowerModel()
     let agenda: AgendaModel
     let planner = PlannerModel()
@@ -186,6 +194,8 @@ final class DashboardModel: ObservableObject {
 
     func stop() {
         started = false
+        transferSessions.objectEnumerator()?.allObjects.compactMap { $0 as? TransferSession }.forEach { $0.reset() }
+        transferSessions.removeAllObjects()
         customSubscription = nil
         customStore.stop()
         if !customSnapshots.isEmpty { customSnapshots.removeAll() }
@@ -217,7 +227,11 @@ final class DashboardModel: ObservableObject {
 
     func watchDashboard(_ state: DeckState, mounted: Bool) {
         if mounted { dashboardPanels.add(state) }
-        else { dashboardPanels.remove(state) }
+        else {
+            dashboardPanels.remove(state)
+            transferSessions.object(forKey: state)?.reset()
+            transferSessions.removeObject(forKey: state)
+        }
         agenda.setVisibleMonth(mounted && state.expanded && state.page == .planner ? state.plannerDate : nil,
                                for: ObjectIdentifier(state))
         updateClock()
@@ -870,6 +884,7 @@ final class DashboardModel: ObservableObject {
     static func selfTest() -> [String] {
         var failures: [String] = []
         failures += SettingsChecks.run()
+        failures += TransferSessionChecks.run()
         failures += InboxChecks.run()
         failures += clockTest()
         failures += systemPanelTest()

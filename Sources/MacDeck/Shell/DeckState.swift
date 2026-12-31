@@ -69,6 +69,7 @@ final class DeckState: ObservableObject {
     var onPinChange: () -> Void = {}
     var onClose: () -> Void = {}
     var onCancelSearch: (() -> Void)?
+    var onCancelTransfer: (() -> Void)?
     var onPreferences: () -> Void = {}
     weak var sheetHost: NSWindow?
     let navigationViews = NSHashTable<NSView>.weakObjects()

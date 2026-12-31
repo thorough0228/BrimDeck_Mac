@@ -12,8 +12,8 @@
 
 **灵感来源**　[MoFeng2223 / BrimDeck](https://github.com/MoFeng2223/BrimDeck) · 使用 SwiftUI 和 AppKit 独立实现的 macOS 项目
 
-[![下载安装包](https://img.shields.io/badge/PKG-Apple%20Silicon-67E3C2?style=flat-square)](https://github.com/thorough0228/BrimDeck_Mac/releases/download/V1.3.0/MacDeck-1.3.0-arm64.pkg)
-[![版本 V1.3.0](https://img.shields.io/badge/Release-V1.3.0-9CB9FF?style=flat-square)](https://github.com/thorough0228/BrimDeck_Mac/releases/tag/V1.3.0)
+[![下载安装包](https://img.shields.io/badge/PKG-Apple%20Silicon-67E3C2?style=flat-square)](https://github.com/thorough0228/BrimDeck_Mac/releases/download/V1.4.0/MacDeck-1.4.0-arm64.pkg)
+[![版本 V1.4.0](https://img.shields.io/badge/Release-V1.4.0-9CB9FF?style=flat-square)](https://github.com/thorough0228/BrimDeck_Mac/releases/tag/V1.4.0)
 ![macOS 14 及以上](https://img.shields.io/badge/macOS-14%2B-BCABFF?style=flat-square)
 ![简体中文界面](https://img.shields.io/badge/UI-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-FFA678?style=flat-square)
 
@@ -24,11 +24,11 @@
   <img src="docs/images/hero.webp" width="100%" alt="MacDeck V1.2.0 从胶囊展开。指针悬停时显示图标名称与快捷键，依次切换用量、会话、系统监控、设置、音乐、中转、计划、天气、通知、设备电量，最后移出面板，灵动岛收起。">
 </picture>
 
-<sub>动态演示 V1.2.0 · 页面截图 V1.3.0 · 悬停查看名称与快捷键，点击切换十个页面 · 内置演示数据 · <a href="docs/images/usage.png">查看静态图</a></sub>
+<sub>动态演示 V1.2.0 · 中转截图 V1.4.0 · 其他截图 V1.3 · 悬停查看名称与快捷键，点击切换十个页面 · 内置演示数据 · <a href="docs/images/usage.png">查看静态图</a></sub>
 
 </div>
 
-> **V1.3.0**　从胶囊两侧直达对应页面，在图标栏滚动切页，按 ⌘F 搜索通知，或将单次日程提醒延后。[十项更新](CHANGELOG.md) · [性能与功能验收](docs/V1.3-Acceptance.md) · [使用指南](docs/Guide.md)
+> **V1.4.0**　从菜单栏配置全局快捷键，直达剪贴板或文件中转。按 ⌘F 一次查找两边的内容，再按类型筛选、查看详情或只清理匹配项。[版本记录](CHANGELOG.md) · [性能与功能验收](docs/V1.4-Acceptance.md) · [使用指南](docs/Guide.md)
 
 ## 为什么用 MacDeck
 
@@ -48,7 +48,7 @@
 
 从菜单栏的 **MacDeck → 收起样式** 选择「跟随屏幕」「胶囊」或「细线」。跟随屏幕时，面板会给摄像头留出空间。连接多块屏幕时，可以让面板留在主屏、跟随指针或显示在全部屏幕上。
 
-在「胶囊右侧内容」选择计划、天气、中转文件数或未读数。有待处理的会话或到点提醒时，胶囊会优先提示。默认开启「跟随胶囊内容打开」，指向左侧查看用量，指向右侧打开摘要对应的页面。临时隐藏时按 ⌃⌥D 可以唤出面板，收起后自动恢复隐藏。
+在「胶囊右侧内容」选择计划、天气、中转文件数或未读数。有待处理的会话或到点提醒时，胶囊会优先提示。默认开启「跟随胶囊内容打开」，指向左侧查看用量，指向右侧打开摘要对应的页面。临时隐藏时用开合快捷键（默认 ⌃⌥D）可以唤出面板，收起后自动恢复隐藏。
 
 ### AI 用量与会话
 
@@ -73,7 +73,7 @@
 | ![播放进度、音量历史和按时间高亮的歌词](docs/images/music.png) | ![演示中的文字和图片记录、搜索框与收藏按钮](docs/images/transfer.png) |
 
 - **音乐**　播放本地音频，或连接 Mac 上的「音乐」和 Spotify 桌面版。导入 `.lrc` 同步歌词或 `.txt` 纯文本。外部播放器的音量动效需单独开启，要求 macOS 14.2 及以上。[音乐使用指南](docs/Music.md)
-- **中转**　搜索或收藏复制过的文字和图片。把多个文件或文件夹拖到面板，勾选后从右侧把手一起拖出。[中转操作与保留时间](docs/Transfer.md)
+- **中转**　输入关键词可同时查找剪贴板和文件。按文字、链接、代码、颜色或图片筛选，点详情可查看完整内容。文件可按扩展名查找，全选和移除只处理当前匹配项。[中转操作与保留时间](docs/Transfer.md)
 
 ### 系统监控与设备电量
 
@@ -93,26 +93,26 @@
 
 ## 安装
 
-**Apple Silicon Mac · macOS 14 或更高版本**　[下载 MacDeck-1.3.0-arm64.pkg](https://github.com/thorough0228/BrimDeck_Mac/releases/download/V1.3.0/MacDeck-1.3.0-arm64.pkg) · [查看发布说明](https://github.com/thorough0228/BrimDeck_Mac/releases/tag/V1.3.0)
+**Apple Silicon Mac · macOS 14 或更高版本**　[下载 MacDeck-1.4.0-arm64.pkg](https://github.com/thorough0228/BrimDeck_Mac/releases/download/V1.4.0/MacDeck-1.4.0-arm64.pkg) · [查看发布说明](https://github.com/thorough0228/BrimDeck_Mac/releases/tag/V1.4.0)
 
 > [!IMPORTANT]
-> V1.3.0 的安装包未签名、未公证，应用使用本地临时签名。若 macOS 拦截安装，请保留系统安全保护，选择[从可信源码构建](#开发与验收)或等待签名和公证后的版本。
+> V1.4.0 的安装包未签名、未公证，应用使用本地临时签名。若 macOS 拦截安装，请保留系统安全保护，选择[从可信源码构建](#开发与验收)或等待签名和公证后的版本。
 
 1. 先保存仍需使用的临时内容，再退出旧版 MacDeck。若之前移动过应用并接入 AI 工具，先[移除指向旧位置的钩子](docs/Integrations.md)。
 2. 双击下载的 `.pkg`，按照安装器提示完成安装。
 3. 在 Finder 的「应用程序」中打开 **MacDeck**，屏幕顶部会出现收起的面板。
 
 <details>
-<summary>核对 V1.3.0 安装包的 SHA-256</summary>
+<summary>核对 V1.4.0 安装包的 SHA-256</summary>
 
 在下载目录运行以下命令，核对输出与下方校验值。
 
 ```sh
-shasum -a 256 MacDeck-1.3.0-arm64.pkg
+shasum -a 256 MacDeck-1.4.0-arm64.pkg
 ```
 
 ```text
-2cb4197c89711486eec48ef5629525497a7422c5b5ec269208929c2467164cf7
+5f4654cfaa2aa88f57cad014e9059a7e92af034eec60a2cab71b495e5e28d134
 ```
 
 </details>
@@ -125,7 +125,9 @@ shasum -a 256 MacDeck-1.3.0-arm64.pkg
 
 <p align="center"><img src="docs/images/settings-features.png" width="580" alt="设置中的功能列表，右上角是演示模式开关"></p>
 
-**V1.3.0 快捷键**
+**V1.4.0 快捷键**
+
+在菜单栏的 **MacDeck → 全局快捷键** 中，可更改或关闭面板开合键，并分别开启「直达剪贴板」和「直达文件中转」。两个直达键默认关闭。
 
 | ⌘1 | ⌘2 | ⌘3 | ⌘4 | ⌘5 | ⌘6 | ⌘7 | ⌘8 | ⌘9 | ⌘0 |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -167,7 +169,7 @@ shasum -a 256 MacDeck-1.3.0-arm64.pkg
 
 生成的应用位于 `dist/MacDeck.app`。欢迎通过 [Issues](https://github.com/thorough0228/BrimDeck_Mac/issues) 反馈问题或提交 Pull Request。反馈时请注明系统版本、芯片型号和复现步骤，隐去账号、会话内容和私人日程。
 
-[测试命令](docs/Guide.md#开发与验收) · [验收报告](docs/V1.3-Acceptance.md) · [版本记录](CHANGELOG.md) · [路线图](docs/Roadmap.md) · [协作规范](AGENTS.md)
+[测试命令](docs/Guide.md#开发与验收) · [验收报告](docs/V1.4-Acceptance.md) · [版本记录](CHANGELOG.md) · [路线图](docs/Roadmap.md) · [协作规范](AGENTS.md)
 
 ## 致谢
 

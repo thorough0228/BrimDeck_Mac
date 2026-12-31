@@ -175,6 +175,7 @@ final class IslandWindow {
         panel.closeAction = { [weak self] in
             guard let self, !self.state.showingSheet else { return }
             if self.state.page == .notifications, let cancel = self.state.onCancelSearch { cancel() }
+            else if self.state.page == .transfer, let cancel = self.state.onCancelTransfer { cancel() }
             else { self.collapse() }
         }
         panel.navigationAction = { [weak self] event in self?.navigate(event) ?? false }
@@ -530,24 +531,10 @@ extension IslandWindow {
               let editor = panel.firstResponder as? NSTextView, editor.window === panel, editor.isEditable else {
             throw CheckFailure("Search focus (pinned=\(state.pinned), key=\(panel.isKeyWindow), responder=\(String(describing: panel.firstResponder.map { type(of: $0) })))")
         }
-        for (text, code) in zip(["m", "i", "n", "t"], [46, 34, 45, 17]) {
-            for type in [NSEvent.EventType.keyDown, .keyUp] {
-                guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
-                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
-                    context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: UInt16(code))
-                else { throw CheckFailure("Local search key") }
-                NSApp.postEvent(event, atStart: false)
-            }
-        }
-        try await Task.sleep(for: .milliseconds(150))
-        guard panel.isKeyWindow, panel.firstResponder === editor, editor.string == "mint" else {
-            throw CheckFailure("Search field did not receive local key events")
-        }
-        guard let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
-            context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)
-        else { throw CheckFailure("Local Esc event") }
-        NSApp.postEvent(escape, atStart: false)
+        let session = model.transferSession(for: state)
+        try await OfflineChecks.checkShelfInput(window: self, host: panel, session: session, editor: editor)
+        try await OfflineChecks.clearShelfQuery(window: self, host: panel, session: session)
+        try OfflineChecks.press("\u{1b}", 53, in: panel)
     }
 }
 

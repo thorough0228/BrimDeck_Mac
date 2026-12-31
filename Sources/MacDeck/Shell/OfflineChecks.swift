@@ -112,6 +112,17 @@ enum OfflineChecks {
         state.page = .transfer
         state.transferSection = .files
         try write(DetailSurface(model: model, state: state, size: DeckLayout.dashboard), name: "transfer-files")
+        let session = model.transferSession(for: state)
+        for (sample, name) in [(TransferSession.Preview.filtered, "transfer-filtered"),
+                               (.detail, "transfer-detail"), (.filesFiltered, "transfer-files-filtered")] {
+            session.preview(sample, model: model, state: state)
+            guard model.transfer.isDemo, sample == .detail ? session.showingDetail :
+                    (session.hasKeyword && !session.clips.isEmpty && !session.files.isEmpty) else {
+                throw CheckFailure("Missing fixture: " + name)
+            }
+            try write(DetailSurface(model: model, state: state, size: DeckLayout.dashboard), name: name)
+        }
+        session.reset()
         state.transferSection = .clipboard
         let frame = CGRect(x: 0, y: 0, width: 1512, height: 982)
         let rect = CGRect(x: 0, y: 0, width: 1512, height: 944)
