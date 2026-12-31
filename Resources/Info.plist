@@ -10,8 +10,8 @@
     <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.4.0</string>
-    <key>CFBundleVersion</key><string>14</string>
+    <key>CFBundleShortVersionString</key><string>1.4.1</string>
+    <key>CFBundleVersion</key><string>15</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
     <string>点击「连接日历」后，MacDeck 需要完全访问权限才能在「计划」显示所选月份的日程标题和时间。仅在本机读取，不会新增、修改或删除日程。</string>
     <key>NSAppleEventsUsageDescription</key>

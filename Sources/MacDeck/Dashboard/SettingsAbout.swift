@@ -3,8 +3,8 @@ import SwiftUI
 struct SettingsAbout: View {
     let state: DeckState
 
-    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.4.0"
-    static let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "14"
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.4.1"
+    static let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "15"
 
     var body: some View {
         HStack(spacing: 12) {
@@ -23,7 +23,7 @@ struct SettingsAbout: View {
                 Rectangle().fill(Ink.rule).frame(height: 1)
                 Text("权限与数据").font(.system(size: 13, weight: .semibold))
                 VStack(alignment: .leading, spacing: 7) {
-                    note("lock", "日历、播放器控制和系统横幅按需授权。")
+                    note("lock", "日历和系统横幅按需授权。控制外部播放器需允许自动化或辅助功能。")
                     note("internaldrive", "剪贴板历史仅存内存，文件只保留引用。")
                     note("network", "天气提交城市名和城市坐标，无需定位。Codex 查询使用本机登录。")
                 }

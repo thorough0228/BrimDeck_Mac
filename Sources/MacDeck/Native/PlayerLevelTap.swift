@@ -11,7 +11,7 @@ final class PlayerLevelTap {
             throw NativeAudioError("单进程电平需要 macOS 14.2 或更高版本。")
         }
         guard pid > 0, pid != getpid(), let app = NSRunningApplication(processIdentifier: pid),
-              let bundle = app.bundleIdentifier, ["com.apple.Music", "com.spotify.client"].contains(bundle),
+              let bundle = app.bundleIdentifier, ["com.apple.Music", "com.spotify.client", "com.netease.163music"].contains(bundle),
               !app.isTerminated else {
             throw NativeAudioError("所选播放器进程不可用，请重新连接。")
         }
@@ -27,6 +27,7 @@ final class PlayerLevelTap {
     }
 
     func level() -> Double? { session?.meter.level() }
+    func spectrum() -> [Double] { session?.meter.spectrum() ?? [] }
 
     func stop() {
         session?.stop()
@@ -41,7 +42,7 @@ private struct NativeAudioError: LocalizedError {
 
 /// Owned only by PlayerLevelTap. The callback captures the meter, never the session or UI.
 private final class ProcessTapSession {
-    let meter = AudioLevelMeter()
+    private(set) var meter = AudioLevelMeter()
     private var tap = AudioObjectID(kAudioObjectUnknown)
     private var aggregate = AudioObjectID(kAudioObjectUnknown)
     private var io: AudioDeviceIOProcID?
@@ -107,6 +108,8 @@ private final class ProcessTapSession {
               format.mFormatFlags & kAudioFormatFlagIsBigEndian == 0 else {
             throw NativeAudioError("播放器的音频格式不支持电平分析。")
         }
+
+        meter = AudioLevelMeter(sampleRate: format.mSampleRate)
 
         // No hardware input, output subdevice, global tap, or change to the default route.
         let config: [String: Any] = [

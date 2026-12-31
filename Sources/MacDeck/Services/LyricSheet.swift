@@ -8,7 +8,12 @@ struct LyricSheet {
     private static let lineLimit = 4096
     let lines: [String]
     private let times: [Double]
+    let durationHint: Double?
     var timed: Bool { !times.isEmpty }
+    func cue(at index: Int) -> Double? {
+        guard times.indices.contains(index), !lines[index].isEmpty else { return nil }
+        return max(0, times[index])
+    }
 
     static func read(_ url: URL) throws -> Self {
         guard url.isFileURL, (url.host ?? "").isEmpty, ["lrc", "txt"].contains(url.pathExtension.lowercased())
@@ -44,6 +49,8 @@ struct LyricSheet {
         var plain = [String]()
         var entries: [(Double, String)] = []
         var offset = 0.0
+        var length: Double?
+        var invalidLength = false
         for raw in input {
             guard raw.utf8.count <= 4096 else { throw Failure.tooLarge }
             var rest = raw.trimmingCharacters(in: .whitespaces)
@@ -57,7 +64,16 @@ struct LyricSheet {
                 } else if tag.first?.isNumber == true && tag.contains(":") {
                     guard let seconds = Self.timestamp(tag) else { throw Failure.invalid }
                     stamps.append(seconds)
-                } else if !["ar:", "ti:", "al:", "by:", "length:", "re:", "ve:", "au:", "id:"].contains(where: tag.hasPrefix) {
+                } else if tag.hasPrefix("length:") {
+                    let value = String(tag.dropFirst(7)).trimmingCharacters(in: .whitespaces)
+                    let fields = value.split(separator: ":", omittingEmptySubsequences: false)
+                    if fields.count == 2, fields[1].prefix(while: \.isNumber).count == 2,
+                       let seconds = Self.timestamp(value), seconds > 0, length == nil || length == seconds {
+                        length = seconds
+                    } else {
+                        invalidLength = true
+                    }
+                } else if !["ar:", "ti:", "al:", "by:", "re:", "ve:", "au:", "id:"].contains(where: tag.hasPrefix) {
                     break
                 }
                 rest = String(rest[rest.index(after: end)...]).trimmingCharacters(in: .whitespaces)
@@ -73,12 +89,14 @@ struct LyricSheet {
             guard !plain.isEmpty else { throw Failure.invalid }
             lines = plain
             times = []
+            durationHint = nil
         } else {
             guard entries.contains(where: { !$0.1.isEmpty }) else { throw Failure.invalid }
             entries.sort { $0.0 < $1.0 }
             lines = entries.map { $0.1 }
             // LRC offset adjusts the playback clock. Positive values advance the cue.
             times = entries.map { (($0.0 - offset) * 1000).rounded() / 1000 }
+            durationHint = !invalidLength && (length ?? 0) >= (times.last ?? 0) ? length : nil
         }
     }
 
@@ -102,5 +120,43 @@ struct LyricSheet {
             if times[mid] <= position { lower = mid + 1 } else { upper = mid }
         }
         return lower > 0 && !lines[lower - 1].isEmpty ? lower - 1 : nil
+    }
+}
+
+/// Imported text lives only in this playback session. A title alone is never a cache key.
+struct SessionLyrics {
+    private struct Entry {
+        let key: String
+        let sheet: LyricSheet
+        let expiry: Date
+    }
+    private var entries: [Entry] = []
+    var nextExpiry: Date? { entries.map(\.expiry).min() }
+
+    mutating func expire(at now: Date) { entries.removeAll { $0.expiry <= now } }
+
+    mutating func put(_ sheet: LyricSheet?, for key: String?, now: Date) {
+        guard let key else { return }
+        expire(at: now)
+        entries.removeAll { $0.key == key }
+        guard let sheet else { return }
+        if entries.count >= 8 { entries.removeFirst() }
+        entries.append(Entry(key: key, sheet: sheet, expiry: now.addingTimeInterval(1800)))
+    }
+
+    mutating func lookup(_ key: String?, now: Date) -> LyricSheet? {
+        expire(at: now)
+        return entries.first { $0.key == key }?.sheet
+    }
+
+    @MainActor static func fileKey(_ url: URL) -> String? {
+        guard let properties = try? FileManager.default.attributesOfItem(atPath: url.path),
+              properties[.type] as? FileAttributeType == .typeRegular,
+              let device = properties[.systemNumber] as? NSNumber,
+              let inode = properties[.systemFileNumber] as? NSNumber,
+              let modified = properties[.modificationDate] as? Date,
+              let size = properties[.size] as? NSNumber else { return nil }
+        return MusicFavorites.id(["file", device.stringValue, inode.stringValue,
+                                  String(modified.timeIntervalSince1970), size.stringValue])
     }
 }

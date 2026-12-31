@@ -26,7 +26,8 @@ extension AISessionState {
 @MainActor
 final class DashboardModel: ObservableObject {
     // Only the music subtree subscribes to transport and level updates.
-    let music = MediaModel()
+    let music: MediaModel
+    let musicAppearance: MusicAppearance
     let transfer: TransferModel
     private let transferSessions = NSMapTable<DeckState, TransferSession>.weakToStrongObjects()
 
@@ -82,6 +83,7 @@ final class DashboardModel: ObservableObject {
             guard isDemo != oldValue else { return }
             compactChoice = isDemo ? .automatic : realChoice
             transfer.setDemo(isDemo)
+            musicAppearance.configure(demo: isDemo, store: started && !isDemo ? .standard : nil)
             music.setDemo(isDemo)
             power.setVisible(false)
             powerVisible = false
@@ -136,7 +138,11 @@ final class DashboardModel: ObservableObject {
         self.init(agenda: AgendaModel(), weather: WeatherModel(), inbox: InboxModel())
     }
 
-    init(agenda: AgendaModel, weather: WeatherModel, inbox: InboxModel, transfer: TransferModel? = nil) {
+    init(agenda: AgendaModel, weather: WeatherModel, inbox: InboxModel, transfer: TransferModel? = nil,
+         music: MediaModel? = nil) {
+        let media = music ?? MediaModel()
+        self.music = media
+        musicAppearance = MusicAppearance(music: media)
         self.transfer = transfer ?? TransferModel()
         self.agenda = agenda
         self.weather = weather
@@ -159,6 +165,7 @@ final class DashboardModel: ObservableObject {
         }
         transfer.setDemo(isDemo)
         transfer.start()
+        musicAppearance.configure(demo: isDemo, store: isDemo ? nil : .standard)
         music.setDemo(isDemo)
         power.setDemo(isDemo)
         configureCompanions()
@@ -210,6 +217,7 @@ final class DashboardModel: ObservableObject {
         updateMusicVisibility()
         transfer.stop()
         music.stop()
+        musicAppearance.configure(demo: false, store: nil)
         updateClock()
         noticeTask?.cancel()
         hub?.onChange = nil
@@ -902,17 +910,28 @@ final class DashboardModel: ObservableObject {
         if !model.hasMusicPanel { failures.append("另一屏的音乐页仍可见") }
         model.watchMusic(right, mounted: false)
         if model.hasMusicPanel || model.musicVisible { failures.append("已移除的音乐页仍在请求刷新") }
-        if MusicTimeline.progress(-5, width: 110) != 0 || MusicTimeline.progress(55, width: 110) != 0.5
+        if PlaybackIndicator(known: false, playing: true).action != "播放或暂停"
+            || PlaybackIndicator(known: false, playing: false).symbol != "playpause.fill"
+            || PlaybackIndicator(known: true, playing: true) != .playing
+            || PlaybackIndicator(known: true, playing: false) != .paused {
+            failures.append("播放状态未知时应显示通用播放或暂停操作")
+        }
+        if MusicTimeline.clock(-1) != "--:--" || MusicTimeline.progress(-5, width: 110) != 0
+            || MusicTimeline.progress(55, width: 110) != 0.5
             || MusicTimeline.progress(155, width: 110) != 1 || MusicTimeline.progress(.nan, width: 0) != 0
             || MusicTimeline.clock(.infinity) != "--:--" || MusicTimeline.clock(3_601.6) != "1:00:01" {
             failures.append("播放时间或拖动边界异常")
         }
+        failures += MusicPageChecks.run()
         let bars = LevelBars(history: [.nan, 0, 0.25, 1])
         if bars.scale(at: 35) != nil || bars.scale(at: 36) != nil || bars.scale(at: 37) == nil
             || bars.scale(at: 38) != 0.5 || bars.scale(at: 39) != 1 {
             failures.append("音量历史缺失值、静音或时间方向异常")
         }
         model.isDemo = true
+        if model.music.title.isEmpty || !model.music.canToggle || model.music.playbackIndicator != .playing {
+            failures.append("音乐离线预览缺少曲目或播放控制")
+        }
         if !model.transfer.isDemo || model.transfer.monitoring || model.transfer.clips.isEmpty || model.transfer.files.isEmpty {
             failures.append("未启动的中转演示缺少独立样本")
         }

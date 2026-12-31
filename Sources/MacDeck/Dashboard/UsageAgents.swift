@@ -106,7 +106,7 @@ extension DashboardModel {
     }
 
     func saveCustom(_ item: CustomUsageAgent, replacing original: CustomUsageAgent?) -> String? {
-        guard !isDemo else { return "退出演示后可管理智能体" }
+        guard !isDemo else { return "演示中无法管理智能体" }
         var updated = item
         updated.name = updated.name.trimmingCharacters(in: .whitespacesAndNewlines)
         if let error = updated.validationError(in: sources.customAgents) { return error }

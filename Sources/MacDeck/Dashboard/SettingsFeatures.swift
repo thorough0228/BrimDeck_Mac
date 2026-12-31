@@ -156,21 +156,21 @@ private struct MusicFeature: View {
 
     struct Summary: Equatable {
         let source: MediaSource?
-        let playing: Bool
+        let playback: PlaybackIndicator
         let levels: Bool
         let demo: Bool
 
         var status: String {
-            if demo { return playing ? "模拟播放" : "演示 · 已暂停" }
+            if demo { return playback == .playing ? "模拟播放" : "演示 · 已暂停" }
             guard let source else { return "未连接" }
-            return source.title + (playing ? " · 播放中" : " · 未播放") + (levels ? " · 电平开" : "")
+            return source.title + " · " + playback.title + (levels ? " · 电平开" : "")
         }
     }
 
     init(music: MediaModel, state: DeckState) {
         self.music = music
         self.state = state
-        _summary = State(initialValue: Summary(source: music.source, playing: music.isPlaying,
+        _summary = State(initialValue: Summary(source: music.source, playback: music.playbackIndicator,
                                                levels: music.levelsEnabled, demo: music.isDemo))
     }
 
@@ -180,7 +180,9 @@ private struct MusicFeature: View {
             SettingsRoute.page(.music).open(state)
         }
         // Avoid subscribing to playback position, lyric and meter updates.
-        .onReceive(Publishers.CombineLatest4(music.$source, music.$isPlaying, music.$levelsEnabled, music.$isDemo)
+        .onReceive(Publishers.CombineLatest4(music.$source,
+            music.$playbackKnown.combineLatest(music.$isPlaying).map(PlaybackIndicator.init),
+            music.$levelsEnabled, music.$isDemo)
             .map(Summary.init).removeDuplicates()) { value in
                 if summary != value { summary = value }
             }

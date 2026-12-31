@@ -12,8 +12,8 @@ Hover at the top of the screen to peek. Move away to close, or press <kbd>⌃</k
 
 **Inspired by [MoFeng2223 / BrimDeck](https://github.com/MoFeng2223/BrimDeck)** · Built independently for macOS with SwiftUI and AppKit
 
-[![Download the installer](https://img.shields.io/badge/PKG-Apple%20Silicon-67E3C2?style=flat-square)](https://github.com/thorough0228/BrimDeck_Mac/releases/download/V1.4.0/MacDeck-1.4.0-arm64.pkg)
-[![Release V1.4.0](https://img.shields.io/badge/Release-V1.4.0-9CB9FF?style=flat-square)](https://github.com/thorough0228/BrimDeck_Mac/releases/tag/V1.4.0)
+[![Download the installer](https://img.shields.io/badge/PKG-Apple%20Silicon-67E3C2?style=flat-square)](https://github.com/thorough0228/BrimDeck_Mac/releases/download/V1.4.1/MacDeck-1.4.1-arm64.pkg)
+[![Release V1.4.1](https://img.shields.io/badge/Release-V1.4.1-9CB9FF?style=flat-square)](https://github.com/thorough0228/BrimDeck_Mac/releases/tag/V1.4.1)
 ![macOS 14 or later](https://img.shields.io/badge/macOS-14%2B-BCABFF?style=flat-square)
 ![Simplified Chinese interface](https://img.shields.io/badge/UI-Simplified%20Chinese-FFA678?style=flat-square)
 
@@ -24,11 +24,11 @@ Hover at the top of the screen to peek. Move away to close, or press <kbd>⌃</k
   <img src="docs/images/hero.webp" width="100%" alt="MacDeck V1.2.0 expands from a capsule. Hovering reveals each icon’s name and shortcut. The pointer selects Usage, Sessions, System Monitor, Settings, Music, Transfers, Planner, Weather, Notifications, and Batteries, then moves away to collapse the panel.">
 </picture>
 
-<sub>Animation V1.2.0 · Transfer screenshot V1.4.0 · Other screenshots V1.3 · Hover for names and shortcuts, click to switch between ten pages · Built-in demo data · <a href="docs/images/usage.png">View still image</a></sub>
+<sub>Animation V1.2.0 · Music V1.4.1 · Transfers V1.4.0 · Other screenshots V1.3 · Hover for names and shortcuts, click to switch between ten pages · Sample data for previews · <a href="docs/images/usage.png">View still image</a></sub>
 
 </div>
 
-> **V1.4.0** · Set global shortcuts for the clipboard and file shelf. Use ⌘F to search both tabs, filter by type, inspect an item or clear just the matches. [Changelog](CHANGELOG.md) · [Performance and test report](docs/V1.4-Acceptance.md) · [Guide in Chinese](docs/Guide.md)
+> **V1.4.1** · Follow lyrics alongside the cover, scrub through a track, or switch to NetEase Cloud Music. [Changelog](CHANGELOG.md) · [Test report](docs/V1.4.1-Acceptance.md) · [Guide in Chinese](docs/Guide.md)
 
 ## Why MacDeck
 
@@ -70,9 +70,11 @@ Press <kbd>⌘</kbd> <kbd>4</kbd> and choose 数据源 → 添加智能体 (Data
 
 | Playback and synced lyrics | Clipboard and file shelf |
 | :---: | :---: |
-| ![Playback position, audio levels and a highlighted lyric line](docs/images/music.png) | ![Demo clipboard entries, search and favorites](docs/images/transfer.png) |
+| ![Simulated NetEase player with cover art, estimated progress and lyric highlighting](docs/images/music.png) | ![Demo clipboard entries, search and favorites](docs/images/transfer.png) |
 
-- **Music** plays local files and controls Apple’s Music app or Spotify for Mac. Import timed `.lrc` or plain `.txt` lyrics. Audio levels for external players require macOS 14.2 or later and separate permission. [Music guide](docs/Music.md)
+<sub>Music preview with sample data. NetEase mini player recognition is optional. The progress bar is read-only. A `[length:mm:ss]` tag in your LRC file lets MacDeck estimate the current line from a detected progress ratio. ♥ saves a local favorite.</sub>
+
+- **Music** · Play local files or connect NetEase Cloud Music, Apple Music or Spotify. Import your own LRC or TXT file. Timed lyrics follow playback when timing is available. Pin a player, choose colors and bar length, and set separate backdrops for each panel size. External audio analysis requires macOS 14.2 or later and separate consent. [Player support](docs/Music.md)
 - **Transfers** lets you search both tabs at once. Filter text, links, code, colors and images, or find files by extension. Select all and removal apply only to matching items. [Transfers and retention](docs/Transfer.md)
 
 ### System monitor and batteries
@@ -93,26 +95,26 @@ Select a date in Planner to schedule events, [track tasks](docs/images/planner-t
 
 ## Install
 
-**Apple Silicon Mac · macOS 14 or later**　[Download MacDeck-1.4.0-arm64.pkg](https://github.com/thorough0228/BrimDeck_Mac/releases/download/V1.4.0/MacDeck-1.4.0-arm64.pkg) · [Release notes](https://github.com/thorough0228/BrimDeck_Mac/releases/tag/V1.4.0)
+**Apple Silicon Mac · macOS 14 or later**　[Download MacDeck-1.4.1-arm64.pkg](https://github.com/thorough0228/BrimDeck_Mac/releases/download/V1.4.1/MacDeck-1.4.1-arm64.pkg) · [Release notes](https://github.com/thorough0228/BrimDeck_Mac/releases/tag/V1.4.1)
 
 > [!IMPORTANT]
-> The V1.4.0 installer is unsigned and has not been notarized. The app has an ad hoc signature. If macOS blocks installation, keep its protections enabled and [build from trusted source](#build-and-test) or wait for a signed and notarized release.
+> The V1.4.1 installer is unsigned and has not been notarized. The app has an ad hoc signature. If macOS blocks installation, keep its protections enabled and [build from trusted source](#build-and-test) or wait for a signed and notarized release.
 
 1. Quit any older copy of MacDeck. If you moved the app after connecting AI tools, [remove hooks pointing to the old path](docs/Integrations.md).
 2. Double-click the downloaded `.pkg` and follow the installer.
 3. Open **MacDeck** in Applications. Look for the compact panel at the top of the screen.
 
 <details>
-<summary>Verify the V1.4.0 installer with SHA-256</summary>
+<summary>Verify the V1.4.1 installer with SHA-256</summary>
 
 Run this command in the download directory and compare the output with the digest below.
 
 ```sh
-shasum -a 256 MacDeck-1.4.0-arm64.pkg
+shasum -a 256 MacDeck-1.4.1-arm64.pkg
 ```
 
 ```text
-5f4654cfaa2aa88f57cad014e9059a7e92af034eec60a2cab71b495e5e28d134
+d0f365daab1964ae12a1f97fc578d14644f1b340fac18cd26dc92ba736c3c539
 ```
 
 </details>
@@ -120,12 +122,12 @@ shasum -a 256 MacDeck-1.4.0-arm64.pkg
 ## Quick start
 
 1. Pin the panel with <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>D</kbd>. Press <kbd>⌘</kbd> <kbd>4</kbd> for Settings (设置).
-2. Switch on **Demo mode (演示模式)** in the top right to explore without signing in or granting permissions. Music playback is simulated and silent.
-3. Leave demo mode to connect your tools under Data Sources (数据源). Check their status under Features (功能). Press <kbd>Esc</kbd> to collapse the panel.
+2. Connect your tools under Data Sources (数据源). Check their status under Features (功能).
+3. Press <kbd>⌘</kbd> <kbd>5</kbd> to open Music. For NetEase Cloud Music, select a song in its Mac client and connect from MacDeck. Playback controls use Accessibility permission. On macOS 15.2 or later, you can also select the mini player in the system window picker for on-device recognition. This is optional and stops when the last Music panel closes.
 
-<p align="center"><img src="docs/images/settings-features.png" width="580" alt="Settings with the demo switch in the top right and eight feature controls"></p>
+<p align="center"><img src="docs/images/music-sources.png" width="580" alt="Music sources including NetEase Cloud Music"></p>
 
-**V1.4.0 shortcuts**
+**V1.4.1 shortcuts**
 
 Open **MacDeck → 全局快捷键** in the menu bar to change or disable the panel shortcut. Direct shortcuts to the clipboard and file shelf are off by default.
 
@@ -170,7 +172,7 @@ Use the Swift 6 toolchain and Apple Command Line Tools. From the repository root
 
 The built app is at `dist/MacDeck.app`. [Issue reports](https://github.com/thorough0228/BrimDeck_Mac/issues) and pull requests are welcome. Include your macOS version, chip and steps to reproduce. Redact account details, conversations and calendar entries.
 
-[Tests](docs/Guide.md#开发与验收) · [Acceptance report](docs/V1.4-Acceptance.md) · [Changelog](CHANGELOG.md) · [Roadmap](docs/Roadmap.md) · [Contributing](AGENTS.md)
+[Tests](docs/Guide.md#开发与验收) · [Acceptance report](docs/V1.4.1-Acceptance.md) · [Changelog](CHANGELOG.md) · [Roadmap](docs/Roadmap.md) · [Contributing](AGENTS.md)
 
 ## Credits
 

@@ -37,17 +37,27 @@ final class AudioLevelMeter: Sendable {
     }
     private let latest = OSAllocatedUnfairLock<Reading?>(initialState: nil)
 
+    private let analyzer: AudioSpectrum?
+
+    init(sampleRate: Double = 0) {
+        analyzer = AudioSpectrum(sampleRate: sampleRate)
+    }
+
+    func spectrum() -> [Double] { analyzer?.values(now: DispatchTime.now().uptimeNanoseconds) ?? [] }
+
     func receive(_ input: UnsafePointer<AudioBufferList>, now: UInt64 = DispatchTime.now().uptimeNanoseconds) {
         var power = AudioPower()
         let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
+        guard buffers.count <= 8 else { return }
         for buffer in buffers {
             let bytes = Int(buffer.mDataByteSize)
             guard let data = buffer.mData, bytes > 0, bytes.isMultiple(of: MemoryLayout<Float>.stride) else { continue }
             power.add(samples: UnsafeBufferPointer(start: data.assumingMemoryBound(to: Float.self),
-                                                   count: bytes / MemoryLayout<Float>.stride))
+                                                   count: min(8192, bytes / MemoryLayout<Float>.stride)))
         }
         let reading = power.rms.map { Reading(level: $0, time: now) }
         latest.withLockIfAvailable { $0 = reading }
+        analyzer?.receive(input, now: now)
     }
 
     func level(now: UInt64 = DispatchTime.now().uptimeNanoseconds) -> Double? {

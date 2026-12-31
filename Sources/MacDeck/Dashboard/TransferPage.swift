@@ -165,10 +165,9 @@ struct TransferButton: View {
 struct TransferFooter: View {
     @ObservedObject var state: DeckState
     @ObservedObject var transfer: TransferModel
-    let demo: () -> Void
 
     private var hint: String {
-        if transfer.isDemo { return "演示时暂停记录和拷贝，退出后需手动重启记录" }
+        if transfer.isDemo { return "模拟内容 · 不读取或写入剪贴板" }
         if state.transferSection == .files { return "仅保存引用，移除不会删除原件" }
         if transfer.privacyBlocked { return "隐私规则损坏 · 收录已停用，请先修复" }
         if transfer.monitoring { return "正在记录新复制的内容 · 仅本次运行" }
@@ -176,7 +175,7 @@ struct TransferFooter: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        Group {
             if transfer.status.isEmpty {
                 Label(hint, systemImage: transfer.monitoring ? "record.circle" : "lock")
                     .foregroundStyle(transfer.monitoring ? Ink.mint : Ink.muted)
@@ -184,11 +183,6 @@ struct TransferFooter: View {
                 Label(transfer.status, systemImage: "info.circle")
                     .foregroundStyle(.white).help(transfer.status)
             }
-            Spacer(minLength: 1)
-            if !transfer.isDemo {
-                TransferButton(title: "体验演示", icon: "play.circle", tint: Ink.mint, action: demo)
-                    .help("演示期间暂停剪贴板记录，退出后需手动重新开启")
-            }
-        }
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }

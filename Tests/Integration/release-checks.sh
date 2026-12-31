@@ -3,12 +3,15 @@
 set -euo pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C
 cd "$(dirname "$0")/../.."
-work="$PWD/.build/agent-14-C"
+work="$PWD/.build/agent-141-C"
 mkdir -p "$work/cache"
 fixture="$(mktemp -d "$work/release.XXXXXXXX")"
 trap 'rm -rf -- "$fixture"' EXIT
 verify="$PWD/scripts/verify-release.sh"
-app="$fixture/test candidate.app"
+previous="$fixture/outputs/MacDeck-V1.4"
+mkdir -p "$previous"
+printf 'keep' > "$previous/sentinel"
+app="$fixture/outputs/MacDeck-V1.4.1/test candidate.app"
 root="$app/Contents"
 info="$root/Info.plist"
 exe="$root/MacOS/MacDeck"
@@ -61,10 +64,10 @@ mv "$root/.DS_Store" hidden
 ln -s "$exe" "$root/MacOS/link"
 reject_fixture --local '符号链接'
 unlink "$root/MacOS/link"
-plutil -replace CFBundleShortVersionString -string 1.3.0 "$info"
+plutil -replace CFBundleShortVersionString -string 1.4.0 "$info"
 reject_fixture --local 'CFBundleShortVersionString'
 cp metadata "$info"
-plutil -replace CFBundleVersion -string 13 "$info"
+plutil -replace CFBundleVersion -string 14 "$info"
 reject_fixture --local 'CFBundleVersion'
 cp metadata "$info"
 plutil -remove NSCalendarsFullAccessUsageDescription "$info"
@@ -90,5 +93,5 @@ reject_fixture --local '未批准'
 sign_fixture --options runtime --entitlements automation.plist
 "$verify" --local "$app"
 reject_fixture --distribution 'Developer ID Application'
-[[ ! -e unexpected-execution ]]
+[[ ! -e unexpected-execution && $(cat "$previous/sentinel") == keep ]]
 echo 'PASS · offline release tests'

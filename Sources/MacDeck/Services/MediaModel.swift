@@ -2,13 +2,14 @@ import Foundation
 import Combine
 
 enum MediaSource: String, CaseIterable, Identifiable {
-    case local, music, spotify
+    case local, music, spotify, netease
     var id: String { rawValue }
     var title: String {
         switch self {
         case .local: return "本地"
         case .music: return "音乐"
         case .spotify: return "Spotify"
+        case .netease: return "网易云音乐"
         }
     }
 }
@@ -19,7 +20,22 @@ final class MediaModel: ObservableObject {
     @Published private(set) var title = ""
     @Published private(set) var artist = ""
     @Published private(set) var album = ""
+    @Published private(set) var artworkData: Data?
+    @Published private(set) var playbackMode: String?
+    @Published private(set) var canChangeMode = false
+    @Published private(set) var canFavorite = false
+    @Published private(set) var isFavorite = false
+    @Published private(set) var spectrum: [Double] = []
+    @Published private(set) var localVolume = 1.0
+    @Published private(set) var canAdjustVolume = false
+    @Published private(set) var canReadNeteaseWindow = false
+    @Published private(set) var readingNeteaseWindow = false
+    @Published private(set) var neteaseProgress: Double?
+    @Published private(set) var estimatedLyricTime: Double?
+    @Published private(set) var lyricDurationHint: Double?
     @Published private(set) var isPlaying = false
+    @Published private(set) var playbackKnown = false
+    @Published private(set) var canToggle = false
     @Published private(set) var position = 0.0
     @Published private(set) var duration = 0.0
     @Published private(set) var canSeek = false
@@ -37,6 +53,23 @@ final class MediaModel: ObservableObject {
     private let local: QueuePlayer
     private let tap: ProcessMeter
     private let remote: PlayerRemote
+    typealias MetadataReader = @Sendable (URL) async -> (title: String, artist: String, album: String, artwork: Data?)
+    private let metadata: MetadataReader?
+    private let favorites: MusicFavorites
+    private let windowReader: MusicWindowReading?
+    private var sharingID: UUID?
+    private var windowTrack = false
+    private var skippedTrack: (title: String, artist: String, album: String, until: Double)?
+    private var favoriteID: String?
+    private var metadataTask: Task<Void, Never>?
+    private var confirmation: Task<Void, Never>?
+    private var pendingSeek: (target: Double, started: Double, fallback: Double)?
+    private var seekDeadline: Task<Void, Never>?
+    private var lyricCache = SessionLyrics()
+    private var lyricKey: String?
+    private var lyricExpiry: Task<Void, Never>?
+    private var mode: QueueMode = .ordered
+    private var shuffle = ShuffleQueue()
     private var queue: [URL] = []
     private var current = 0
     private var sheet: LyricSheet?
@@ -51,13 +84,23 @@ final class MediaModel: ObservableObject {
     private var lyricTask: Task<Void, Never>?
     private var sampleTime = 0.0
     private var pollAfter = 0.0
-    private var uptime: Double { ProcessInfo.processInfo.systemUptime }
+    private let clock: () -> TimeInterval
+    private var uptime: Double { clock() }
 
     convenience init() {
-        self.init(local: LocalAudioPlayer(), tap: PlayerLevelTap(), remote: PlayerAutomation())
+        let reader: MusicWindowReading?
+        if #available(macOS 15.2, *) { reader = NeteaseWindowReader() } else { reader = nil }
+        self.init(local: LocalAudioPlayer(), tap: PlayerLevelTap(), remote: PlayerAutomation(),
+                  metadata: { await AudioFileMetadata.read($0) }, favorites: .localPreferences(), windowReader: reader)
     }
 
-    init(local: QueuePlayer, tap: ProcessMeter, remote: PlayerRemote) {
+    init(local: QueuePlayer, tap: ProcessMeter, remote: PlayerRemote,
+         metadata: MetadataReader? = nil, favorites: MusicFavorites? = nil, windowReader: MusicWindowReading? = nil,
+         clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
+        self.clock = clock
+        self.windowReader = windowReader
+        self.metadata = metadata
+        self.favorites = favorites ?? MusicFavorites()
         self.local = local
         self.tap = tap
         self.remote = remote
@@ -66,18 +109,37 @@ final class MediaModel: ObservableObject {
     deinit {
         clockTask?.cancel()
         request?.cancel()
+        metadataTask?.cancel()
+        confirmation?.cancel()
+        seekDeadline?.cancel()
+        lyricExpiry?.cancel()
         lyricTask?.cancel()
     }
 
     func disconnect() {
+        stopWindowReading()
+        canReadNeteaseWindow = false
         clockTask?.cancel()
         clockTask = nil
         request?.cancel()
         request = nil
-        clearLyrics()
+        metadataTask?.cancel()
+        metadataTask = nil
+        confirmation?.cancel()
+        confirmation = nil
+        endSeek()
+        detachLyrics()
+        lyricCache = SessionLyrics()
+        lyricExpiry?.cancel()
+        lyricExpiry = nil
         stopMeter()
         if source == .local && !isDemo { local.stop() }
         queue.removeAll()
+        mode = .ordered
+        shuffle = ShuffleQueue()
+        artworkData = nil
+        playbackMode = nil
+        setFavoriteID(nil)
         current = 0
         pid = nil
         trackID = ""
@@ -90,10 +152,9 @@ final class MediaModel: ObservableObject {
         status = ""
         position = 0
         duration = 0
-        isPlaying = false
+        resetControls()
         busy = false
         canSeek = false
-        canSkip = false
         levelsEnabled = false
         levelStatus = "未开启"
     }
@@ -108,15 +169,102 @@ final class MediaModel: ObservableObject {
         guard source != .local, !isDemo else { return }
         disconnect()
         self.source = source
+        position = -1
         send(.read)
         scheduleClock()
+    }
+
+    func setNeteaseWindowReading(_ enabled: Bool) {
+        guard enabled else { stopWindowReading(); return }
+        guard canReadNeteaseWindow, !readingNeteaseWindow, !busy, !isDemo, visible,
+              source == .netease, let pid, let windowReader else { return }
+        guard remote.runningPID(.netease) == pid else {
+            disconnect()
+            status = PlayerFailure.closed.message(.netease)
+            return
+        }
+        let token = UUID()
+        sharingID = token
+        readingNeteaseWindow = true
+        status = ""
+        windowReader.start(pid: pid, onUpdate: { [weak self] title, artist, album, cover, progress in
+            guard let self, self.sharingID == token, self.visible, self.source == .netease, self.pid == pid else { return }
+            guard self.remote.runningPID(.netease) == pid else {
+                self.disconnect()
+                self.status = PlayerFailure.closed.message(.netease)
+                return
+            }
+            self.receiveWindow(title, artist, album, cover, progress)
+        }, onStop: { [weak self] reason in
+            guard let self, self.sharingID == token else { return }
+            self.stopWindowReading(notify: false)
+            self.status = reason
+        })
+    }
+
+    private func stopWindowReading(notify: Bool = true) {
+        guard sharingID != nil else { return }
+        sharingID = nil
+        readingNeteaseWindow = false
+        skippedTrack = nil
+        clearWindowTrack()
+        if notify { windowReader?.stop() }
+    }
+
+    private func clearWindowTrack() {
+        neteaseProgress = nil
+        guard windowTrack else { return }
+        windowTrack = false
+        detachLyrics()
+        setFavoriteID(nil)
+        trackID = ""
+        title = ""
+        artist = ""
+        album = ""
+        artworkData = nil
+    }
+
+    private func receiveWindow(_ name: String, _ who: String, _ record: String, _ cover: Data?, _ progress: Double?) {
+        let name = String(name.prefix(512)).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { clearWindowTrack(); return }
+        let who = String(who.prefix(512)).trimmingCharacters(in: .whitespacesAndNewlines)
+        let record = String(record.prefix(512)).trimmingCharacters(in: .whitespacesAndNewlines)
+        if let skippedTrack {
+            if uptime >= skippedTrack.until { self.skippedTrack = nil }
+            else if skippedTrack.title == name && (who.isEmpty || skippedTrack.artist == who)
+                && (record.isEmpty || skippedTrack.album == record) { return }
+        }
+        if !windowTrack || title != name || artist != who || album != record {
+            endSeek()
+            detachLyrics()
+            clearLevels()
+            windowTrack = true
+            title = name
+            artist = who
+            album = record
+            trackID = ""
+            setFavoriteID(who.isEmpty ? nil : MusicFavorites.id(["netease", "labels", name, who, record]))
+        }
+        let data = cover.flatMap { (1...8_388_608).contains($0.count) ? $0 : nil }
+        if artworkData != data { artworkData = data }
+        let ratio = progress.flatMap { (0...1).contains($0) ? $0 : nil }
+        if neteaseProgress != ratio {
+            neteaseProgress = ratio
+            updateLyricClock()
+        }
     }
 
     private func send(_ command: PlayerCommand) {
         guard let source, source != .local, !isDemo, !busy else { return }
         if command == .read && request != nil { return }
+        if windowTrack && (command == .next || command == .previous) {
+            skippedTrack = (title, artist, album, uptime + 2)
+            clearWindowTrack()
+        }
+        confirmation?.cancel()
+        confirmation = nil
         request?.cancel() // a control may supersede a background poll
-        if pid == nil || command != .read { busy = true }
+        if pid == nil || command != .read || (source == .netease && !canToggle && !canSkip) { busy = true }
         request = Task { [weak self, remote, pid] in
             do {
                 try Task.checkCancellation()
@@ -126,15 +274,34 @@ final class MediaModel: ObservableObject {
                 self.request = nil
                 if self.busy { self.busy = false }
                 self.apply(update, command: command)
+                if command != .read, self.visible {
+                    // A press may return the old state. Confirm once, never repeat the action.
+                    self.confirmation = Task { [weak self] in
+                        do { try await Task.sleep(for: .milliseconds(320)) } catch { return }
+                        guard !Task.isCancelled, let self, self.visible,
+                              self.source == source, self.pid == update.pid else { return }
+                        self.confirmation = nil
+                        self.send(.read)
+                    }
+                }
             } catch {
-                guard !Task.isCancelled, let self else { return }
+                guard !Task.isCancelled, let self, self.source == source else { return }
                 let failure = error as? PlayerFailure ?? .unavailable
                 if failure == .unsupported, pid != nil, command != .read {
                     self.busy = false
                     self.request = nil
-                    if case .seek = command {
+                    switch command {
+                    case .seek:
+                        self.endSeek(restore: true)
                         self.seekRejected = true
                         self.canSeek = false
+                    case .cycleMode: self.canChangeMode = false
+                    case .volumeUp, .volumeDown: self.canAdjustVolume = false
+                    case .toggle, .next, .previous:
+                        self.skippedTrack = nil
+                        self.resetControls()
+                        self.stopMeter()
+                    case .read: break
                     }
                 } else {
                     self.disconnect()
@@ -144,36 +311,91 @@ final class MediaModel: ObservableObject {
         }
     }
 
+    private func resetControls() {
+        playbackKnown = false
+        isPlaying = false
+        canToggle = false
+        canSkip = false
+        canAdjustVolume = false
+        canChangeMode = false
+        canSeek = false
+    }
+
+    private func setFavoriteID(_ id: String?) {
+        guard id != favoriteID else { return }
+        favoriteID = id
+        canFavorite = id != nil
+        isFavorite = id.map(favorites.contains) ?? false
+    }
+
     private func apply(_ update: PlayerSnapshot, command: PlayerCommand) {
-        let wasPlaying = isPlaying
-        let changed = trackID != update.trackID || title != update.title ||
-            artist != update.artist || album != update.album
-        if changed || command == .next || command == .previous {
-            clearLyrics()
-            levelHistory.removeAll()
-            seekRejected = false
-        }
+        guard let source else { return }
         pid = update.pid
-        trackID = update.trackID
-        if title != update.title { title = update.title }
-        if artist != update.artist { artist = update.artist }
-        if album != update.album { album = update.album }
-        let playing = update.playing && !title.isEmpty
+        let readable = source == .netease && visible && windowReader != nil
+        if canReadNeteaseWindow != readable { canReadNeteaseWindow = readable }
+        let available = source == .netease || !update.title.isEmpty
+        let known = available && update.playbackKnown
+        let playing = known && update.playing
+        let toggle = available && update.canToggle
+        let skip = available && update.canSkip
+        if playbackKnown != known { playbackKnown = known }
         if isPlaying != playing { isPlaying = playing }
-        if canSkip != !title.isEmpty { canSkip = !title.isEmpty }
-        if duration != update.duration { duration = update.duration }
-        hasPosition = update.seekable
-        let seekable = canSkip && update.seekable && duration > 0 && !seekRejected
-        if canSeek != seekable { canSeek = seekable }
-        setPosition(update.position)
-        if title.isEmpty {
-            if status != "请在播放器中选择曲目" { status = "请在播放器中选择曲目" }
+        if canToggle != toggle { canToggle = toggle }
+        if canSkip != skip { canSkip = skip }
+        if canAdjustVolume != update.canAdjustVolume { canAdjustVolume = update.canAdjustVolume }
+        if playbackMode != update.playbackMode { playbackMode = update.playbackMode }
+        if canChangeMode != update.canChangeMode { canChangeMode = update.canChangeMode }
+
+        let changed = !windowTrack && (trackID != update.trackID || title != update.title ||
+            artist != update.artist || album != update.album)
+        if changed || (!windowTrack && (command == .next || command == .previous)) {
+            endSeek()
+            detachLyrics()
+            clearLevels()
+            seekRejected = false
+            if !windowTrack && !update.trackID.isEmpty && !update.title.isEmpty {
+                restoreLyrics(for: MusicFavorites.id([source.rawValue, update.trackID, update.title,
+                                                       update.artist, update.album]))
+            }
         }
-        else if changed || command != .read { status = "" }
+        if changed {
+            trackID = update.trackID
+            title = update.title
+            artist = update.artist
+            album = update.album
+            let key = trackID.isEmpty ? [source.rawValue, "labels", title, artist, album]
+                                      : [source.rawValue, "id", trackID]
+            setFavoriteID(title.isEmpty || (trackID.isEmpty && artist.isEmpty && album.isEmpty) ?
+                          nil : MusicFavorites.id(key))
+        }
+        let cover = update.artworkData.flatMap { !title.isEmpty && (1...8_388_608).contains($0.count) ? $0 : nil }
+        if !windowTrack && artworkData != cover { artworkData = cover }
+        let length = (0...604800).contains(update.duration) ? update.duration : 0
+        if duration != length { duration = length }
+        hasPosition = (0...604800).contains(update.position) && (length == 0 || update.position <= length)
+            && (source != .netease || length > 0)
+        let seekable = hasPosition && update.seekable && duration > 0 && !seekRejected
+        if canSeek != seekable { canSeek = seekable }
+        let actual = hasPosition ? update.position : -1
+        if let seek = pendingSeek, known, seekable {
+            let delta = actual - seek.target
+            let elapsed = playing ? max(0, uptime - seek.started) : 0
+            if delta >= -0.5 && delta <= elapsed + 0.5 {
+                endSeek()
+            } else {
+                pendingSeek?.fallback = actual
+            }
+        } else { endSeek() }
+        setPosition(pendingSeek?.target ?? actual)
+        if !available {
+            if status != "请在播放器中选择曲目" { status = "请在播放器中选择曲目" }
+        } else if !status.isEmpty && (changed || command != .read || status == PlayerFailure.unsupported.message(source)) {
+            status = ""
+        }
         sampleTime = uptime
         pollAfter = sampleTime + (visible ? 2 : 15)
         updateMeter()
-        if !visible || wasPlaying != isPlaying || !playing { scheduleClock() }
+        scheduleClock()
     }
 
     func loadFiles(_ urls: [URL]) {
@@ -190,7 +412,8 @@ final class MediaModel: ObservableObject {
     }
 
     private func loadLocal(_ index: Int, autoplay: Bool) {
-        clearLyrics()
+        metadataTask?.cancel()
+        detachLyrics()
         stopMeter()
         local.stop()
         do {
@@ -202,10 +425,34 @@ final class MediaModel: ObservableObject {
             return
         }
         current = index
-        title = queue[index].deletingPathExtension().lastPathComponent
+        let url = queue[index]
+        title = url.deletingPathExtension().lastPathComponent
+        artist = ""
+        album = ""
+        artworkData = nil
         duration = local.duration
+        setFavoriteID(MusicFavorites.id(["local", url.standardizedFileURL.path, String(duration)]))
+        if let metadata {
+            metadataTask = Task { [weak self] in
+                let info = await metadata(url)
+                guard !Task.isCancelled, let self, self.source == .local, !self.isDemo,
+                      self.current == index, self.queue[index] == url else { return }
+                if !info.title.isEmpty { self.title = info.title }
+                self.artist = info.artist
+                self.album = info.album
+                self.artworkData = info.artwork
+                self.metadataTask = nil
+            }
+        }
+        playbackMode = mode.rawValue
+        canChangeMode = true
+        canAdjustVolume = true
+        local.volume = localVolume
         setPosition(0)
+        restoreLyrics(for: SessionLyrics.fileKey(url))
         canSeek = true
+        canToggle = true
+        playbackKnown = true
         canSkip = queue.count > 1
         isPlaying = autoplay && local.play()
         status = autoplay && !isPlaying ? "无法播放，请检查输出设备" : ""
@@ -214,8 +461,38 @@ final class MediaModel: ObservableObject {
         scheduleClock()
     }
 
+    func seekToLyric(_ index: Int) {
+        guard canSeek, let target = sheet?.cue(at: index), target <= duration else { return }
+        seek(target)
+    }
+
+    func adjustVolume(up: Bool) {
+        guard canAdjustVolume, !busy, !isDemo else { return }
+        if source == .local { setLocalVolume(localVolume + (up ? 0.05 : -0.05)) }
+        else { send(up ? .volumeUp : .volumeDown) }
+    }
+
+    func setLocalVolume(_ value: Double) {
+        guard source == .local, !isDemo, value.isFinite else { return }
+        local.volume = min(1, max(0, value))
+        localVolume = local.volume
+    }
+
+    func cycleMode() {
+        guard canChangeMode, !busy else { return }
+        if source != .local { send(.cycleMode); return }
+        mode = mode.next
+        shuffle = ShuffleQueue()
+        playbackMode = mode.rawValue
+    }
+
+    func toggleFavorite() {
+        guard canFavorite, !busy, !isDemo, let favoriteID else { return }
+        isFavorite = favorites.toggle(favoriteID)
+    }
+
     func togglePlayback() {
-        guard !title.isEmpty, !busy else { return }
+        guard canToggle, !busy else { return }
         if isDemo {
             isPlaying.toggle()
             if isPlaying && position >= duration { setPosition(0) }
@@ -242,38 +519,75 @@ final class MediaModel: ObservableObject {
     func next() { skip(1) }
     private func skip(_ delta: Int) {
         guard !busy, canSkip else { return }
+        endSeek(restore: true)
         if isDemo { demoTrack((current + delta + 2) % 2, playing: isPlaying) }
         else if source == .local {
-            loadLocal((current + delta + queue.count) % queue.count, autoplay: isPlaying)
+            let index = mode == .shuffle ? shuffle.move(from: current, count: queue.count, backwards: delta < 0)
+                                         : (current + delta + queue.count) % queue.count
+            loadLocal(index, autoplay: isPlaying)
         } else { send(delta < 0 ? .previous : .next) }
     }
 
     func seek(_ seconds: Double) {
         guard seconds.isFinite, canSeek, !busy else { return }
         let target = min(max(0, seconds), duration)
-        if source != .local && !isDemo { send(.seek(target)); return }
+        if source != .local && !isDemo {
+            let fallback = pendingSeek?.fallback ?? position
+            endSeek()
+            pendingSeek = (target, uptime, fallback)
+            setPosition(target)
+            seekDeadline = Task { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(1800)) } catch { return }
+                guard !Task.isCancelled, let self else { return }
+                self.endSeek(restore: true)
+                self.send(.read)
+            }
+            send(.seek(target))
+            return
+        }
         if !isDemo { local.seek(target) }
         setPosition(target)
         sampleTime = uptime
         if !visible { scheduleClock() }
     }
 
+    private func endSeek(restore: Bool = false) {
+        seekDeadline?.cancel()
+        seekDeadline = nil
+        if restore, let pendingSeek { setPosition(pendingSeek.fallback) }
+        pendingSeek = nil
+    }
+
     private func setPosition(_ value: Double) {
         guard value.isFinite else { return }
-        let next = min(duration, max(0, value))
+        let next = value < 0 ? -1 : (duration > 0 ? min(duration, value) : value)
         if position != next { position = next }
-        let index = sheet?.index(at: next)
+        updateLyricClock()
+    }
+
+    private func updateLyricClock() {
+        let estimate = source == .netease && windowTrack && !artist.isEmpty && position < 0 && !canSeek
+        let hint = estimate && neteaseProgress != nil ? sheet?.durationHint : nil
+        let time = hint.flatMap { seconds in neteaseProgress.map { $0 * seconds } }
+        if lyricDurationHint != hint { lyricDurationHint = hint }
+        if estimatedLyricTime != time { estimatedLyricTime = time }
+        let next = time ?? position
+        let timed = next >= 0 && sheet?.timed == true
+        if lyricsTimed != timed { lyricsTimed = timed }
+        let index = timed ? sheet?.index(at: next) : nil
         if lyricIndex != index { lyricIndex = index }
     }
 
     func importLyrics(_ url: URL) {
-        guard !isDemo, !title.isEmpty else { return }
+        guard !isDemo, !busy, !title.isEmpty else { return }
         lyricTask?.cancel()
         lyricTask = Task { [weak self] in
             do {
                 try Task.checkCancellation()
                 let sheet = try await Task.detached(priority: .userInitiated) { try LyricSheet.read(url) }.value
                 guard !Task.isCancelled, let self else { return }
+                self.lyricCache.put(sheet, for: self.lyricKey, now: Date())
+                self.scheduleLyricExpiry()
                 self.install(sheet)
                 self.status = ""
             } catch {
@@ -285,21 +599,67 @@ final class MediaModel: ObservableObject {
     }
 
     func clearLyrics() {
+        lyricCache.put(nil, for: lyricKey, now: Date())
+        scheduleLyricExpiry()
+        clearCurrentLyrics()
+    }
+
+    private func detachLyrics() {
+        lyricKey = nil
+        clearCurrentLyrics()
+    }
+
+    private func clearCurrentLyrics() {
         lyricTask?.cancel()
         lyricTask = nil
         install(nil)
     }
 
+    private func restoreLyrics(for key: String?) {
+        lyricKey = key
+        if let previous = lyricCache.lookup(key, now: Date()) { install(previous) }
+    }
+
+    private func scheduleLyricExpiry() {
+        lyricExpiry?.cancel()
+        lyricExpiry = nil
+        guard let expiry = lyricCache.nextExpiry else { return }
+        lyricExpiry = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(max(0, expiry.timeIntervalSinceNow))) } catch { return }
+            guard !Task.isCancelled, let self else { return }
+            self.lyricCache.expire(at: Date())
+            self.scheduleLyricExpiry()
+        }
+    }
+
     private func install(_ sheet: LyricSheet?) {
         self.sheet = sheet
         lyrics = sheet?.lines ?? []
-        lyricsTimed = sheet?.timed ?? false
-        lyricIndex = sheet?.index(at: position)
+        updateLyricClock()
     }
 
     func setVisible(_ visible: Bool) {
         guard self.visible != visible else { return }
         self.visible = visible
+        if !visible {
+            endSeek(restore: true)
+            confirmation?.cancel()
+            confirmation = nil
+        }
+        if !visible && source == .netease {
+            stopWindowReading()
+            canReadNeteaseWindow = false
+            // Stop accessibility requests while hidden. Revalidate the same PID on return.
+            request?.cancel()
+            request = nil
+            busy = false
+            if pid == nil { disconnect(); return }
+            resetControls()
+            hasPosition = false
+            setPosition(-1)
+            artworkData = nil
+            playbackMode = nil
+        }
         if visible && source != nil {
             if source != .local && !isDemo { send(.read) }
             if source == .local && !isDemo { sampleLocal(at: uptime) }
@@ -325,13 +685,15 @@ final class MediaModel: ObservableObject {
 
     var clockInterval: Int? {
         guard let source, source != .local || isPlaying, !isDemo || visible else { return nil }
+        if source == .netease && !visible { return nil }
         if !visible {
             if source != .local { return 15000 }
             // No progress UI or meter to feed. Wake near EOF for queue handoff,
             // with a bounded check for an earlier interruption.
             return Int(min(10, max(0.1, duration - position)) * 1000)
         }
-        if !isPlaying { return 2000 }
+        if tapping { return 100 }
+        if !isPlaying || (source != .local && !hasPosition) { return 2000 }
         return levelsEnabled ? 100 : 250
     }
 
@@ -340,14 +702,23 @@ final class MediaModel: ObservableObject {
         if source == .local && !isDemo {
             sampleLocal(at: now)
         } else if source != nil {
+            if source == .netease && !visible { return }
             if !isDemo && now >= pollAfter { send(.read) }
-            if isPlaying && visible && (isDemo || hasPosition) {
+            if visible && !isDemo && hasPosition && now > pollAfter + 1 {
+                hasPosition = false
+                canSeek = false
+                setPosition(-1)
+            }
+            if isPlaying && visible && pendingSeek == nil && (isDemo || hasPosition) {
                 setPosition(position + max(0, now - sampleTime))
                 if isDemo && position >= duration { next() }
             }
         }
         sampleTime = now
-        guard visible, levelsEnabled, isPlaying else { return }
+        guard visible, levelsEnabled, isPlaying || tapping else { return }
+        let bands = isDemo ? [] : source == .local ? local.spectrum() : tapping ? tap.spectrum() : []
+        let valid = bands.count <= 512 && bands.allSatisfy(\.isFinite) ? bands.map { min(1, max(0, $0)) } : []
+        if spectrum != valid { spectrum = valid }
         let value: Double?
         if isDemo { value = Self.demoSample(position) }
         else if source == .local { value = local.level() }
@@ -364,8 +735,17 @@ final class MediaModel: ObservableObject {
         if local.isPlaying { setPosition(local.position); return }
         // AVAudioPlayer may rewind to zero at EOF. Distinguish a mid-track interruption.
         let ended = local.position >= duration || position + max(0, now - sampleTime) >= duration - 0.05
-        if ended && current + 1 < queue.count {
-            loadLocal(current + 1, autoplay: true)
+        if ended && mode == .single {
+            local.seek(0)
+            setPosition(0)
+            isPlaying = local.play()
+            if !isPlaying { status = "无法播放，请检查输出设备" }
+            updateMeter()
+            scheduleClock()
+        } else if ended && mode == .shuffle {
+            loadLocal(shuffle.move(from: current, count: queue.count, backwards: false), autoplay: true)
+        } else if ended && (current + 1 < queue.count || mode == .loop) {
+            loadLocal((current + 1) % queue.count, autoplay: true)
         } else {
             isPlaying = false
             setPosition(ended ? duration : local.position)
@@ -375,15 +755,21 @@ final class MediaModel: ObservableObject {
     }
 
     func setLevelsEnabled(_ enabled: Bool) {
-        guard source != nil else { return }
+        guard source != nil, !enabled || source == .local || (visible && pid != nil) else { return }
         levelsEnabled = enabled
         if !enabled { levelStatus = "未开启" }
         updateMeter()
+        scheduleClock()
+    }
+
+    private func clearLevels() {
+        if !levelHistory.isEmpty { levelHistory.removeAll() }
+        if !spectrum.isEmpty { spectrum.removeAll() }
     }
 
     private func stopMeter() {
         if tapping { tap.stop(); tapping = false }
-        if !levelHistory.isEmpty { levelHistory.removeAll() }
+        clearLevels()
     }
 
     private func updateMeter() {
@@ -392,7 +778,7 @@ final class MediaModel: ObservableObject {
             if levelStatus != "未开启" && !levelStatus.hasPrefix("开启失败") { levelStatus = "未开启" }
             return
         }
-        guard isPlaying else {
+        guard isPlaying || (source == .netease && !playbackKnown && visible && (canToggle || canSkip)) else {
             stopMeter()
             if levelStatus != "等待播放" { levelStatus = "等待播放" }
             return
@@ -435,6 +821,8 @@ final class MediaModel: ObservableObject {
         album = "城市速写"
         duration = index == 0 ? 196 : 164
         isPlaying = playing
+        playbackKnown = true
+        canToggle = true
         canSkip = true
         canSeek = true
         let text = index == 0 ? """

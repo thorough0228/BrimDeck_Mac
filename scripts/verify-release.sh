@@ -46,8 +46,8 @@ expect CFBundleName MacDeck
 expect CFBundleDisplayName MacDeck
 expect CFBundleExecutable MacDeck
 expect CFBundleIconFile MacDeck.icns
-expect CFBundleShortVersionString 1.4.0
-expect CFBundleVersion 14
+expect CFBundleShortVersionString 1.4.1
+expect CFBundleVersion 15
 expect LSMinimumSystemVersion 14.0
 [[ $(plutil -extract LSUIElement raw -expect bool -o - "$info") == true ]] || fail "LSUIElement 无效"
 for key in NSCalendarsFullAccessUsageDescription NSAppleEventsUsageDescription NSAudioCaptureUsageDescription; do
@@ -70,7 +70,7 @@ vtool -show-build "$exe" | awk '
     $1=="minos" { versions++; valid=($2 ~ /^14\.0(\.0)?$/) }
     END { exit !(mac && valid && platforms==1 && versions==1) }
 ' || fail "Mach-O 部署目标必须为 macOS 14.0"
-echo 'PASS · MacDeck 1.4.0 (14) · arm64 · macOS 14.0 · 资源与用途声明'
+echo 'PASS · MacDeck 1.4.1 (15) · arm64 · macOS 14.0 · 资源与用途声明'
 
 codesign --verify --deep --strict --all-architectures "$app" || fail "签名或资源完整性失败"
 signature=$(codesign -d --verbose=4 "$app" 2>&1) || fail "无法读取签名"

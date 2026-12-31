@@ -24,7 +24,7 @@ struct ShelfPane: View {
                         session.layer = .list
                     }
                 } else {
-                    Text(transfer.isDemo ? "退出演示后可添加和拖出文件。" : "也可以拖到收起的灵动岛。最多暂存 64 项，移除引用不会删除原件。")
+                    Text(transfer.isDemo ? "演示中无法添加或拖出文件。" : "也可以拖到收起的灵动岛。最多暂存 64 项，移除引用不会删除原件。")
                         .foregroundStyle(Ink.muted)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity).card(tint: Ink.blue)

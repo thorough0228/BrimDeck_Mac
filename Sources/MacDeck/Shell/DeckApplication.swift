@@ -253,8 +253,8 @@ final class DeckApplication: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.4.0"
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "14"
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.4.1"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "15"
         menu.addItem(withTitle: "MacDeck   \(version) (\(build))", action: nil, keyEquivalent: "")
         let hint = ShortcutAction.toggle.title + (shortcut.key(for: .toggle) == .off
             ? "（快捷键已关闭）" : "    " + shortcut.status(.toggle))
@@ -325,9 +325,6 @@ final class DeckApplication: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(MenuCommand(title, checked: status == .enabled) { [weak self] in self?.changeLoginItem() })
         }
         menu.addItem(.separator())
-        menu.addItem(MenuCommand("演示数据（仅本次运行）", checked: model.isDemo) { [weak self] in
-            self?.model.isDemo.toggle()
-        })
         menu.addItem(MenuCommand("退出 MacDeck", key: "q") { NSApp.terminate(nil) })
     }
 }

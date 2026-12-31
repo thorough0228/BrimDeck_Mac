@@ -12,8 +12,8 @@
 
 **灵感来源**　[MoFeng2223 / BrimDeck](https://github.com/MoFeng2223/BrimDeck) · 使用 SwiftUI 和 AppKit 独立实现的 macOS 项目
 
-[![下载安装包](https://img.shields.io/badge/PKG-Apple%20Silicon-67E3C2?style=flat-square)](https://github.com/thorough0228/BrimDeck_Mac/releases/download/V1.4.0/MacDeck-1.4.0-arm64.pkg)
-[![版本 V1.4.0](https://img.shields.io/badge/Release-V1.4.0-9CB9FF?style=flat-square)](https://github.com/thorough0228/BrimDeck_Mac/releases/tag/V1.4.0)
+[![下载安装包](https://img.shields.io/badge/PKG-Apple%20Silicon-67E3C2?style=flat-square)](https://github.com/thorough0228/BrimDeck_Mac/releases/download/V1.4.1/MacDeck-1.4.1-arm64.pkg)
+[![版本 V1.4.1](https://img.shields.io/badge/Release-V1.4.1-9CB9FF?style=flat-square)](https://github.com/thorough0228/BrimDeck_Mac/releases/tag/V1.4.1)
 ![macOS 14 及以上](https://img.shields.io/badge/macOS-14%2B-BCABFF?style=flat-square)
 ![简体中文界面](https://img.shields.io/badge/UI-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-FFA678?style=flat-square)
 
@@ -24,11 +24,11 @@
   <img src="docs/images/hero.webp" width="100%" alt="MacDeck V1.2.0 从胶囊展开。指针悬停时显示图标名称与快捷键，依次切换用量、会话、系统监控、设置、音乐、中转、计划、天气、通知、设备电量，最后移出面板，灵动岛收起。">
 </picture>
 
-<sub>动态演示 V1.2.0 · 中转截图 V1.4.0 · 其他截图 V1.3 · 悬停查看名称与快捷键，点击切换十个页面 · 内置演示数据 · <a href="docs/images/usage.png">查看静态图</a></sub>
+<sub>动态演示 V1.2.0 · 音乐截图 V1.4.1 · 中转截图 V1.4.0 · 其他截图 V1.3 · 悬停查看名称与快捷键，点击切换十个页面 · 截图使用隔离样本 · <a href="docs/images/usage.png">查看静态图</a></sub>
 
 </div>
 
-> **V1.4.0**　从菜单栏配置全局快捷键，直达剪贴板或文件中转。按 ⌘F 一次查找两边的内容，再按类型筛选、查看详情或只清理匹配项。[版本记录](CHANGELOG.md) · [性能与功能验收](docs/V1.4-Acceptance.md) · [使用指南](docs/Guide.md)
+> **V1.4.1**　音乐页新增封面与歌词双栏、网易云音乐控制和频谱。点歌词可跳到对应位置，具体能力取决于播放器。[版本记录](CHANGELOG.md) · [验收报告](docs/V1.4.1-Acceptance.md) · [使用指南](docs/Guide.md)
 
 ## 为什么用 MacDeck
 
@@ -70,9 +70,11 @@
 
 | 播放控制与同步歌词 | 剪贴板与文件中转 |
 | :---: | :---: |
-| ![播放进度、音量历史和按时间高亮的歌词](docs/images/music.png) | ![演示中的文字和图片记录、搜索框与收藏按钮](docs/images/transfer.png) |
+| ![网易云音乐、封面、估算进度和歌词高亮的模拟预览](docs/images/music.png) | ![演示中的文字和图片记录、搜索框与收藏按钮](docs/images/transfer.png) |
 
-- **音乐**　播放本地音频，或连接 Mac 上的「音乐」和 Spotify 桌面版。导入 `.lrc` 同步歌词或 `.txt` 纯文本。外部播放器的音量动效需单独开启，要求 macOS 14.2 及以上。[音乐使用指南](docs/Music.md)
+<sub>音乐截图使用合成数据。网易云迷你窗口识别需单独开启。进度仅供查看，导入含 `[length:mm:ss]` 总时长的 LRC 后，可以根据识别到的进度比例估算高亮位置。♥ 仅标记 MacDeck 本地喜欢。</sub>
+
+- **音乐**　播放本地音频，或连接网易云音乐、「音乐」和 Spotify。导入自己的 LRC 或 TXT 文件，有时间信息时高亮当前行。可固定来源、调整律动条长度与颜色、分别设置展开和收起时的背景。外部音频分析需单独开启，要求 macOS 14.2 及以上。[播放器支持范围](docs/Music.md)
 - **中转**　输入关键词可同时查找剪贴板和文件。按文字、链接、代码、颜色或图片筛选，点详情可查看完整内容。文件可按扩展名查找，全选和移除只处理当前匹配项。[中转操作与保留时间](docs/Transfer.md)
 
 ### 系统监控与设备电量
@@ -93,26 +95,26 @@
 
 ## 安装
 
-**Apple Silicon Mac · macOS 14 或更高版本**　[下载 MacDeck-1.4.0-arm64.pkg](https://github.com/thorough0228/BrimDeck_Mac/releases/download/V1.4.0/MacDeck-1.4.0-arm64.pkg) · [查看发布说明](https://github.com/thorough0228/BrimDeck_Mac/releases/tag/V1.4.0)
+**Apple Silicon Mac · macOS 14 或更高版本**　[下载 MacDeck-1.4.1-arm64.pkg](https://github.com/thorough0228/BrimDeck_Mac/releases/download/V1.4.1/MacDeck-1.4.1-arm64.pkg) · [查看发布说明](https://github.com/thorough0228/BrimDeck_Mac/releases/tag/V1.4.1)
 
 > [!IMPORTANT]
-> V1.4.0 的安装包未签名、未公证，应用使用本地临时签名。若 macOS 拦截安装，请保留系统安全保护，选择[从可信源码构建](#开发与验收)或等待签名和公证后的版本。
+> V1.4.1 的安装包未签名、未公证，应用使用本地临时签名。若 macOS 拦截安装，请保留系统安全保护，选择[从可信源码构建](#开发与验收)或等待签名和公证后的版本。
 
 1. 先保存仍需使用的临时内容，再退出旧版 MacDeck。若之前移动过应用并接入 AI 工具，先[移除指向旧位置的钩子](docs/Integrations.md)。
 2. 双击下载的 `.pkg`，按照安装器提示完成安装。
 3. 在 Finder 的「应用程序」中打开 **MacDeck**，屏幕顶部会出现收起的面板。
 
 <details>
-<summary>核对 V1.4.0 安装包的 SHA-256</summary>
+<summary>核对 V1.4.1 安装包的 SHA-256</summary>
 
 在下载目录运行以下命令，核对输出与下方校验值。
 
 ```sh
-shasum -a 256 MacDeck-1.4.0-arm64.pkg
+shasum -a 256 MacDeck-1.4.1-arm64.pkg
 ```
 
 ```text
-5f4654cfaa2aa88f57cad014e9059a7e92af034eec60a2cab71b495e5e28d134
+d0f365daab1964ae12a1f97fc578d14644f1b340fac18cd26dc92ba736c3c539
 ```
 
 </details>
@@ -120,12 +122,12 @@ shasum -a 256 MacDeck-1.4.0-arm64.pkg
 ## 快速开始
 
 1. 按 <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>D</kbd> 固定面板，再按 <kbd>⌘</kbd> <kbd>4</kbd> 打开设置。
-2. 打开右上角的 **演示模式**，无需登录或授权便可试用全部页面。演示音乐不会发声。
-3. 退出演示，在「设置 → 数据源」连接需要的工具，在「功能」查看各项服务状态。按 <kbd>Esc</kbd> 收起面板。
+2. 在「设置 → 数据源」连接需要的工具，在「功能」查看各项服务状态。
+3. 按 <kbd>⌘</kbd> <kbd>5</kbd> 进入音乐页。先在网易云 Mac 客户端选好曲目，再从 MacDeck 连接。基础控制需要辅助功能权限。若要识别歌名和封面，在网易云菜单「窗口」中切到迷你模式，再点「识别网易云窗口」，通过系统选择器选中迷你播放器。这项可选功能需要 macOS 15.2 或更高版本，离开最后一个音乐页后停止。
 
-<p align="center"><img src="docs/images/settings-features.png" width="580" alt="设置中的功能列表，右上角是演示模式开关"></p>
+<p align="center"><img src="docs/images/music-sources.png" width="580" alt="可选本地音频、网易云音乐、音乐 App 或 Spotify"></p>
 
-**V1.4.0 快捷键**
+**V1.4.1 快捷键**
 
 在菜单栏的 **MacDeck → 全局快捷键** 中，可更改或关闭面板开合键，并分别开启「直达剪贴板」和「直达文件中转」。两个直达键默认关闭。
 
@@ -169,7 +171,7 @@ shasum -a 256 MacDeck-1.4.0-arm64.pkg
 
 生成的应用位于 `dist/MacDeck.app`。欢迎通过 [Issues](https://github.com/thorough0228/BrimDeck_Mac/issues) 反馈问题或提交 Pull Request。反馈时请注明系统版本、芯片型号和复现步骤，隐去账号、会话内容和私人日程。
 
-[测试命令](docs/Guide.md#开发与验收) · [验收报告](docs/V1.4-Acceptance.md) · [版本记录](CHANGELOG.md) · [路线图](docs/Roadmap.md) · [协作规范](AGENTS.md)
+[测试命令](docs/Guide.md#开发与验收) · [验收报告](docs/V1.4.1-Acceptance.md) · [版本记录](CHANGELOG.md) · [路线图](docs/Roadmap.md) · [协作规范](AGENTS.md)
 
 ## 致谢
 

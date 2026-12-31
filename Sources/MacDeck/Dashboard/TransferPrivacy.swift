@@ -49,7 +49,7 @@ struct TransferPrivacy: View {
                 Text("最多 50 条，共 16 MiB。收藏也会到期。\n历史仅存内存，退出时清空。")
                     .font(.system(size: 11.5)).foregroundStyle(Ink.muted).lineSpacing(3)
                 Rectangle().fill(Ink.rule).frame(height: 1)
-                Text("仅在本机保存保留时长和排除应用。\n重启应用或退出演示后，需手动开启记录。")
+                Text("仅在本机保存保留时长和排除应用。\n每次启动应用后，需手动开启记录。")
                     .font(.system(size: 11.5)).foregroundStyle(Ink.muted).lineSpacing(3)
             }
             .padding(15).frame(width: 268, height: 236, alignment: .topLeading)

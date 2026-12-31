@@ -118,6 +118,8 @@ struct DashboardView: View {
     @ObservedObject var model: DashboardModel
     @ObservedObject var state: DeckState
 
+    @State private var musicPanel = MusicPanel.player
+
     var body: some View {
         VStack(spacing: 10) {
             header.frame(height: 38).zIndex(1)
@@ -127,7 +129,7 @@ struct DashboardView: View {
                 case .sessions: SessionPage(model: model, state: state)
                 case .system: SystemPage(model: model, state: state)
                 case .settings: SettingsPage(model: model, state: state)
-                case .music: MusicPage(music: model.music, state: state)
+                case .music: MusicPage(music: model.music, appearance: model.musicAppearance, state: state, panel: $musicPanel)
                 case .transfer:
                     TransferPage(transfer: model.transfer, state: state, session: model.transferSession(for: state))
                         .id(model.isDemo)
@@ -141,14 +143,18 @@ struct DashboardView: View {
                     NotificationsDashboard(inbox: model.inbox, state: state).id(model.isDemo)
                 }
             }
-            .frame(width: 568, height: 278)
-            footer.frame(height: 28)
+            .frame(width: 568, height: state.page == .music ? 316 : 278)
+            if state.page != .music { footer.frame(height: 28) }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .frame(width: 600, height: 388)
         .foregroundStyle(Color.white)
-        .background(Ink.backdrop)
+        .background {
+            if state.page == .music {
+                MusicBackdrop(appearance: model.musicAppearance, compact: false, demo: model.isDemo)
+            } else { Ink.backdrop }
+        }
         .overlay {
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.13), lineWidth: 1)
@@ -163,12 +169,14 @@ struct DashboardView: View {
             model.watchMusic(state, mounted: true)
         }
         .onChange(of: state.page) { _, page in
+            musicPanel = .player
             if page != .settings && state.addingAgent { state.addingAgent = false }
             model.watchDashboard(state, mounted: true)
             model.watchSystem(state, page == .system || page == .devices)
             model.watchMusic(state, mounted: true)
         }
         .onChange(of: state.expanded) { _, active in
+            if !active { musicPanel = .player }
             if !active && state.hoveredPage != nil { state.hoveredPage = nil }
             model.watchDashboard(state, mounted: true)
             model.watchSystem(state, state.page == .system || state.page == .devices)
@@ -193,10 +201,12 @@ struct DashboardView: View {
 
     private var header: some View {
         HStack(spacing: 0) {
-            Image(systemName: "rectangle.topthird.inset.filled")
-                .foregroundStyle(Ink.mint).font(.system(size: 17, weight: .semibold))
-                .frame(width: 36).accessibilityLabel("MacDeck").help("MacDeck")
-            Spacer().frame(width: 12)
+            if state.page != .music {
+                Image(systemName: "rectangle.topthird.inset.filled")
+                    .foregroundStyle(Ink.mint).font(.system(size: 17, weight: .semibold))
+                    .frame(width: 36).accessibilityLabel("MacDeck").help("MacDeck")
+                Spacer().frame(width: 12)
+            }
             ForEach(DeckPage.navigationOrder, id: \.self) { page in
                 if page == .notifications {
                     NotificationTab(inbox: model.inbox, state: state)
@@ -204,7 +214,9 @@ struct DashboardView: View {
                     PageTab(page: page, state: state, count: page == .sessions ? model.waiting : 0)
                 }
             }
-            Spacer().frame(width: 12)
+            if state.page == .music {
+                MusicHeader(music: model.music, appearance: model.musicAppearance, state: state, panel: $musicPanel)
+            } else { Spacer().frame(width: 12) }
             GlyphButton(icon: state.pinned ? "pin.fill" : "pin", title: state.pinned ? "取消固定" : "固定面板",
                         active: state.pinned) { state.pinned.toggle() }
             Spacer().frame(width: 2)
@@ -215,26 +227,17 @@ struct DashboardView: View {
     private var footer: some View {
         HStack(spacing: 8) {
             if model.isDemo {
-                Button { model.isDemo = false } label: {
-                    Label("退出演示", systemImage: "play.rectangle")
-                        .padding(.horizontal, 8).frame(height: 23)
-                }
-                .buttonStyle(DeckButtonStyle(tint: Ink.amber, active: true))
+                Label("演示数据", systemImage: "play.rectangle")
+                    .foregroundStyle(Ink.amber).fixedSize()
             }
-            if state.page == .music {
-                MusicFooter(music: model.music) { model.isDemo = true }
-            } else if state.page == .transfer {
-                TransferFooter(state: state, transfer: model.transfer) { model.isDemo = true }
+            if state.page == .transfer {
+                TransferFooter(state: state, transfer: model.transfer)
             } else if state.page == .planner {
                 PlannerFooter(planner: model.planner, agenda: model.agenda, state: state)
             } else if state.page == .weather {
                 WeatherFooter(weather: model.weather)
             } else if state.page == .notifications {
-                InboxStatus(inbox: model.inbox)
-                Spacer(minLength: 4)
-                if !model.isDemo {
-                    TransferButton(title: "体验演示", icon: "play.circle", tint: Ink.mint) { model.isDemo = true }
-                }
+                InboxStatus(inbox: model.inbox).frame(maxWidth: .infinity, alignment: .leading)
             } else if let notice = model.notice {
                 Text(notice).foregroundStyle(.white)
             } else if let error = model.listenerError {
@@ -255,13 +258,13 @@ struct DashboardView: View {
                     Label(model.isDemo ? "模拟电量 · 未读取本机蓝牙设备" : "蓝牙设备仅在点按读取时查询，离开设备页后清除",
                           systemImage: "lock")
                 case .settings:
-                    Label(model.isDemo ? "演示隔离中 · 退出后需手动重启剪贴板记录" : "演示会暂停剪贴板记录，断开音乐、日历并清除天气",
+                    Label(model.isDemo ? "仅展示示例数据" : "在「功能」中查看连接状态，管理各项服务",
                           systemImage: "hand.raised")
                         .minimumScaleFactor(0.85)
                 case .music, .transfer, .planner, .weather, .notifications: EmptyView()
                 }
             }
-            if ![DeckPage.music, .transfer, .planner, .weather, .notifications].contains(state.page) { Spacer(minLength: 2) }
+            if ![DeckPage.transfer, .planner, .weather, .notifications].contains(state.page) { Spacer(minLength: 2) }
             if !model.isDemo && state.page == .usage {
                 usageControls
             } else if state.page == .settings {
@@ -291,12 +294,7 @@ struct DashboardView: View {
     @ViewBuilder private var usageControls: some View {
         let agents = model.usageAgents
         let page = AgentPages(agents, index: state.usagePage)
-        if agents.isEmpty {
-            Button { model.isDemo = true } label: {
-                Label("体验演示", systemImage: "play.circle")
-                    .padding(.horizontal, 7).frame(height: 24)
-            }.buttonStyle(DeckButtonStyle(tint: Ink.mint, active: true))
-        } else {
+        if !agents.isEmpty {
             let codex = page.items.contains(.builtin(.codex))
             let files = page.items.compactMap { agent -> UUID? in
                 guard case .custom(let item) = agent, item.fileURL != nil else { return nil }
@@ -337,13 +335,14 @@ private struct PageTab: View {
     let count: Int
 
     var body: some View {
+        let small = state.page == .music
         let selected = state.page == page
         let hover = state.hoveredPage == page
         let hint = count == 0 ? "" : page == .notifications ? "，\(count) 条未读" : "，\(count) 项待处理"
         Button { state.page = page } label: {
             Image(systemName: page.icon)
-                .font(.system(size: 16.5, weight: selected ? .semibold : .medium))
-                .frame(width: 39, height: 34)
+                .font(.system(size: small ? 14 : 16.5, weight: selected ? .semibold : .medium))
+                .frame(width: small ? 25 : 39, height: small ? 28 : 34)
                 .overlay(alignment: .topTrailing) {
                     if count > 0 {
                         Circle().fill(Ink.amber).frame(width: 5, height: 5)
@@ -351,9 +350,9 @@ private struct PageTab: View {
                     }
                 }
                 .background(Color.white.opacity(hover && !selected ? 0.035 : 0), in: RoundedRectangle(cornerRadius: 8))
-                .frame(width: 45, height: 36)
+                .frame(width: small ? 26 : 45, height: 36)
         }
-        .buttonStyle(NavigationStyle(selected: selected, hover: hover))
+        .buttonStyle(NavigationStyle(selected: selected, hover: hover, small: small))
         .background {
             if state.sheetHost != nil { NavigationHoverArea(state: state, page: page) }
         }
@@ -368,7 +367,7 @@ private struct PageTab: View {
                 .background(Color(white: 0.17), in: RoundedRectangle(cornerRadius: 7))
                 .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.white.opacity(0.22), lineWidth: 0.7))
                 .shadow(color: .black.opacity(0.5), radius: 5, y: 2)
-                .offset(y: 27).allowsHitTesting(false).accessibilityHidden(true)
+                .offset(x: small && page == .usage ? 17 : 0, y: 27).allowsHitTesting(false).accessibilityHidden(true)
             }
         }
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -380,17 +379,18 @@ private struct PageTab: View {
 private struct NavigationStyle: ButtonStyle {
     let selected: Bool
     let hover: Bool
+    let small: Bool
     @Environment(\.colorSchemeContrast) private var contrast
 
     func makeBody(configuration: Configuration) -> some View {
-        let tint = selected ? Ink.mint : Color.white
+        let tint = selected && !small ? Ink.mint : Color.white
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         configuration.label
             .foregroundStyle(selected || hover ? tint : Ink.muted)
             .background {
                 shape.fill(tint.opacity(selected ? (hover ? 0.21 : 0.135) : hover ? 0.065 : 0))
                     .overlay(shape.strokeBorder(tint.opacity(contrast == .increased ? 0.6 : selected ? 0.15 : 0), lineWidth: 0.75))
-                    .frame(width: 39, height: 34)
+                    .frame(width: small ? 25 : 39, height: small ? 28 : 34)
             }
             .contentShape(Rectangle())
             .opacity(configuration.isPressed ? 0.55 : 1)
@@ -431,7 +431,7 @@ struct CompactView: View {
         .font(.system(size: 11, weight: .semibold))
         .foregroundStyle(.white)
         .frame(width: 156 + gap, height: 32)
-        .background(Color.black)
+        .background { MusicBackdrop(appearance: model.musicAppearance, compact: true, demo: model.isDemo) }
     }
 
     private func ring(_ agent: UsageAgent) -> some View {

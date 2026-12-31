@@ -10,13 +10,7 @@ struct SettingsPage: View {
                 tab(.sources, "数据源", "slider.horizontal.3")
                 tab(.features, "功能", "square.grid.2x2")
                 tab(.about, "关于", "info.circle")
-                Spacer(minLength: 4)
-                Toggle(isOn: $model.isDemo) {
-                    Text("演示模式").font(.system(size: 12, weight: .medium))
-                }.toggleStyle(DeckSwitch())
-                    .frame(width: 97)
-                    .help("进入演示会断开音乐、日历并清除天气，剪贴板记录需手动重启")
-            }.frame(height: 32)
+            }.frame(maxWidth: .infinity, alignment: .leading).frame(height: 32)
             switch state.settingsSection {
             case .sources: sources
             case .features: SettingsFeatures(model: model, state: state)
@@ -106,7 +100,7 @@ struct SettingsPage: View {
                         }
                     }
                     Rectangle().fill(Ink.rule).frame(height: 1)
-                    Text(model.isDemo ? "演示中无法复制命令。退出演示后即可配置真实数据源。" :
+                    Text(model.isDemo ? "演示数据仅供预览，无法复制配置命令。" :
                          "在终端执行并确认，重启工具后在 Codex 的\n/hooks 中信任钩子。停止接收不会卸载钩子。")
                         .font(.system(size: 11)).lineSpacing(2).foregroundStyle(Ink.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -206,12 +200,12 @@ struct SettingsPage: View {
         }
         .buttonStyle(DeckButtonStyle(tint: remove ? Ink.muted : p.accent, active: true))
         .disabled(model.isDemo)
-        .help(model.isDemo ? "请先退出演示" : p.title + " · " + label)
+        .help(model.isDemo ? "演示中无法复制命令" : p.title + " · " + label)
         .accessibilityLabel(p.title + "，" + label)
     }
 }
 
-private struct DeckSwitch: ToggleStyle {
+struct DeckSwitch: ToggleStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
 
